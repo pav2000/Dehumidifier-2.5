@@ -1,0 +1,438 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Осушитель 2.5</title>
+  <link rel="icon" type="image/png" sizes="32x32" href="data:image/png;base64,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">
+  <script>
+    const colorSchemes = ['light', 'dark', 'contrast'];
+    const colorSchemeKey = 'podval20-color-scheme';
+    try {
+      const scheme = localStorage.getItem(colorSchemeKey);
+      if (colorSchemes.includes(scheme)) document.documentElement.dataset.palette = scheme;
+    } catch {}
+
+    // Load assets in order so the device can reopen its only HTTP socket.
+    window.addEventListener('load', async () => {
+      async function load(tag, property, url) {
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await new Promise(resolve => setTimeout(resolve, 120));
+          const asset = document.createElement(tag);
+          if (tag === 'link') asset.rel = 'stylesheet';
+          asset[property] = url;
+          const result = new Promise(resolve => {
+            asset.onload = () => resolve(true);
+            asset.onerror = () => resolve(false);
+          });
+          document.head.append(asset);
+          if (await result) return;
+          asset.remove();
+        }
+        throw new Error(url);
+      }
+      try {
+        await load('link', 'href', '/style.css');
+        await load('script', 'src', '/app.js');
+      } catch {
+        document.getElementById('connection').textContent = 'Не удалось загрузить интерфейс. Обновите страницу.';
+      }
+    }, { once: true });
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="shell topbar-inner">
+      <a class="brand" href="#home"><i class="drop" aria-hidden="true"></i> Осушитель 2.5</a>
+      <nav aria-label="Разделы">
+        <a href="#home" aria-current="page">Главная</a>
+        <a href="#settings">Настройки</a>
+        <a href="#info">Инфо</a>
+      </nav>
+    </div>
+  </header>
+  <main class="shell">
+    <div class="toolbar">
+      <span id="connection" role="status">Подключение к осушителю…</span>
+      <button id="refresh" type="button" class="quiet">Обновить</button>
+    </div>
+    <noscript>Для работы интерфейса включите JavaScript. <a href="/legacy">Встроенная страница</a></noscript>
+    <section id="home" aria-label="Главная">
+      <div class="readings">
+        <article class="card hero" id="fan-card">
+          <div class="fan-icon" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
+          <div class="hero-copy">
+            <h1 id="fan">Вентилятор</h1>
+            <p id="dryness">Ожидание показаний</p>
+            <small id="active-mode"></small>
+          </div>
+          <div class="landscape" aria-hidden="true"><i class="cloud"></i><i class="hill"></i><i class="house"></i></div>
+        </article>
+        <article class="card">
+          <h2><svg class="icon icon-outline indoor" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5 8 1.5l6 5M3.5 5.3v5.2h9V5.3M8 10.5v4m-2-2 2 2 2-2"/></svg> Подвал</h2>
+          <dl class="facts readings-table">
+            <div><dt>Температура</dt><dd id="inside-temp">—</dd></div>
+            <div><dt>Отн. влажность</dt><dd id="inside-rel">—</dd></div>
+            <div><dt>Абс. влажность</dt><dd id="inside-abs">—</dd></div>
+          </dl>
+        </article>
+        <article class="card">
+          <h2><svg class="icon icon-outline outdoor" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6a2.6 2.6 0 1 1 4.5 2.6M11 1v1m3.3.8-.7.7M15 6h-1M4 13.5h7.5a2 2 0 1 0-.4-4 3.2 3.2 0 0 0-5.8.2A2 2 0 1 0 4 13.5Z"/></svg> Улица</h2>
+          <dl class="facts readings-table">
+            <div><dt>Температура</dt><dd id="outside-temp">—</dd></div>
+            <div><dt>Отн. влажность</dt><dd id="outside-rel">—</dd></div>
+            <div><dt>Абс. влажность</dt><dd id="outside-abs">—</dd></div>
+          </dl>
+        </article>
+      </div>
+      <article class="card chart-card">
+        <div class="chart-heading">
+          <h2>Температура, °C</h2>
+          <div class="legend"><span>Подвал</span><span>Улица</span></div>
+        </div>
+        <canvas id="temperature" role="img" aria-label="История температуры подвала и улицы"></canvas>
+      </article>
+      <article class="card chart-card">
+        <div class="chart-heading">
+          <h2>Абсолютная влажность, г/м³</h2>
+          <div class="legend"><span>Подвал</span><span>Улица</span></div>
+        </div>
+        <canvas id="humidity" role="img" aria-label="История абсолютной влажности подвала и улицы"></canvas>
+        <div class="events">
+          <div><span>На улице суше</span><canvas id="dry-track" role="img" aria-label="Интервалы, когда на улице суше"></canvas></div>
+          <div><span>Работа вентилятора</span><canvas id="fan-track" role="img" aria-label="Интервалы работы вентилятора"></canvas></div>
+        </div>
+        <p id="history-note" class="note">Загрузка истории…</p>
+      </article>
+    </section>
+    <section id="settings" hidden aria-labelledby="settings-title">
+      <h1 id="settings-title">Настройки</h1>
+      <form id="settings-form">
+        <fieldset id="settings-fields" disabled>
+          <div class="grid">
+            <article class="card">
+              <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="1.6"/><path d="M6.9 6.8C5.1 5 5.3 1.4 8.4 1.4c3 0 3.1 2.9.9 5.4M9.6 8.1c2.5-.7 5.7 1.2 4.2 3.9-1.5 2.5-4 1.2-5.3-2.5M7.2 9.4c-.6 2.5-3.9 4.4-5.4 1.8-1.5-2.6.9-4.1 4.7-3.1"/></svg> Режим работы</h2>
+              <label class="field"><span>Режим работы</span><select name="mode" id="mode" required></select></label>
+              <dl class="facts">
+                <div><dt>Минимальная температура подвала</dt><dd id="mode-temp">—</dd></div>
+                <div><dt>Разница температур / влажности</dt><dd id="mode-delta">—</dd></div>
+              </dl>
+            </article>
+            <article class="card">
+              <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5 9.5V3a1.5 1.5 0 0 1 3 0v6.5a3 3 0 1 1-3 0Zm1.5-4v6"/><circle cx="6.5" cy="12" r="1" fill="currentColor" stroke="none"/><path d="M12.5 4c-.5.8-2 2.4-2 3.5a2 2 0 0 0 4 0c0-1.1-1.5-2.7-2-3.5Z"/></svg> Датчики</h2>
+              <label class="field"><span>Окно усреднения, замеров</span><input name="AVG" type="number" min="1" max="10" required></label>
+              <details>
+                <summary>Поправки DHT22</summary>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-eTIN">Температура подвала, сотые °C</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О поправке температуры подвала"
+                            aria-controls="help-eTIN" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-eTIN" hidden>
+                      Это значение прибавляется к измеренной температуре подвала до усреднения.
+                      +25 повышает показание на 0,25 °C, −25 понижает на 0,25 °C.
+                    </div>
+                  </div>
+                  <input id="setting-eTIN" name="eTIN" type="number" min="-999" max="999" required>
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-eTOUT">Температура улицы, сотые °C</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О поправке температуры улицы"
+                            aria-controls="help-eTOUT" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-eTOUT" hidden>
+                      Это значение прибавляется к измеренной температуре улицы до усреднения.
+                      +25 повышает показание на 0,25 °C, −25 понижает на 0,25 °C.
+                    </div>
+                  </div>
+                  <input id="setting-eTOUT" name="eTOUT" type="number" min="-999" max="999" required>
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-eHIN">Влажность подвала, сотые %</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О поправке влажности подвала"
+                            aria-controls="help-eHIN" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-eHIN" hidden>
+                      Это значение прибавляется к измеренной относительной влажности подвала до усреднения.
+                      +25 повышает показание на 0,25 процентного пункта, −25 понижает на 0,25 пункта.
+                    </div>
+                  </div>
+                  <input id="setting-eHIN" name="eHIN" type="number" min="-999" max="999" required>
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-eHOUT">Влажность улицы, сотые %</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О поправке влажности улицы"
+                            aria-controls="help-eHOUT" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-eHOUT" hidden>
+                      Это значение прибавляется к измеренной относительной влажности улицы до усреднения.
+                      +25 повышает показание на 0,25 процентного пункта, −25 понижает на 0,25 пункта.
+                    </div>
+                  </div>
+                  <input id="setting-eHOUT" name="eHOUT" type="number" min="-999" max="999" required>
+                </div>
+              </details>
+              <details>
+                <summary>Датчик тока ACS758</summary>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-test">Ежедневный тест вентилятора</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О ежедневном тесте вентилятора"
+                            aria-controls="help-fan-test" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-fan-test" hidden>
+                      Каждые 24 часа работы контроллер проверяет ток вентилятора. Если вентилятор остановлен,
+                      контроллер включает его на время проверки и затем возвращает прежнее состояние.
+                    </div>
+                  </div>
+                  <input id="setting-test" name="TEST" type="checkbox" role="switch">
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-auto">Автокалибровка нуля</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="Об автокалибровке нуля"
+                            aria-controls="help-auto-zero" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-auto-zero" hidden>
+                      Контроллер использует напряжение ACS758, измеренное при выключенном вентиляторе,
+                      как опорный ноль. Оно измеряется при запуске и уточняется во время ежедневного теста,
+                      если тест включён.
+                    </div>
+                  </div>
+                  <input id="setting-auto" name="AUTO" type="checkbox" role="switch">
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-offset">Ручное смещение, мВ</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О ручном смещении нуля"
+                            aria-controls="help-manual-zero" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-manual-zero" hidden>
+                      Опорное напряжение датчика ACS758 при выключенном вентиляторе, в милливольтах.
+                      Используется для расчёта тока, когда автокалибровка отключена.
+                    </div>
+                  </div>
+                  <input id="setting-offset" name="CONST" type="number" min="0" max="6553" required>
+                </div>
+                <div class="field diagnostic-row">
+                  <div><label for="setting-min-current">Минимальный ток при тесте, мА</label>
+                    <button type="button" class="diagnostic-help-button" aria-label="О пороге тока вентилятора"
+                            aria-controls="help-min-current" aria-expanded="false">i</button>
+                    <div class="diagnostic-help" id="help-min-current" hidden>
+                      Нижний порог тока работающего вентилятора. При измерении ниже порога контроллер отмечает
+                      ошибку вентилятора. Порог используется при ежедневном тесте и при штатном контроле тока.
+                    </div>
+                  </div>
+                  <input id="setting-min-current" name="CurMin" type="number" min="0" max="9999" required>
+                </div>
+              </details>
+            </article>
+            <article class="card">
+              <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2h12v8h-2.5v2H10v2H6v-2H4.5v-2H2zM5.5 4v2M8 4v2m2.5-2v2"/></svg> Сеть</h2>
+              <div class="field diagnostic-row">
+                <div><label for="setting-dhcp">DHCP</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О получении адреса по DHCP"
+                          aria-controls="help-dhcp" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-dhcp" hidden>
+                    При включении контроллер запрашивает адрес по DHCP. Если адрес получить не удалось,
+                    используются статические параметры из полей ниже, а запрос повторяется. Заводской IP-адрес — 192.168.1.176.
+                  </div>
+                </div>
+                <input id="setting-dhcp" name="DHCP" type="checkbox" role="switch">
+              </div>
+              <label class="field"><span>IP-адрес</span><input name="IP" inputmode="decimal" maxlength="15" required></label>
+              <label class="field"><span>Шлюз</span><input name="gateway" inputmode="decimal" maxlength="15" required></label>
+              <label class="field"><span>Маска подсети</span><input name="mask" inputmode="decimal" maxlength="15" required></label>
+              <label class="field"><span>DNS</span><input name="DNS" inputmode="decimal" maxlength="15" required></label>
+              <label class="field"><span>Синхронизация времени по NTP</span><input name="NTP" type="checkbox" role="switch"></label>
+              <label class="field"><span>NTP-сервер (IPv4 или DNS-имя)</span><input name="ntpServer" type="text" maxlength="63" autocomplete="off" required></label>
+              <div class="field diagnostic-row">
+                <div><label for="setting-timezone">Часовой пояс, часы от UTC</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О диапазоне часового пояса"
+                          aria-controls="help-timezone" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-timezone" hidden>
+                    Допустимый диапазон — от −12 до +14 часов включительно. Можно ввести дробное
+                    значение. Например, 5,5 соответствует UTC+5:30.
+                  </div>
+                </div>
+                <input id="setting-timezone" name="timezone" type="number" min="-12" max="14" step="any" required>
+              </div>
+              <p class="note">Адреса служат резервом при DHCP. Сетевые параметры применяются после перезапуска.</p>
+            </article>
+            <article class="card">
+              <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h8v8H7zM11 11v2m-2 0h4M1 9.5h4.5c-.7-.6-.9-1.6-.9-2.7a1.4 1.4 0 0 0-2.8 0c0 1.1-.1 2.1-.8 2.7ZM2.6 11a.8.8 0 0 0 1.3 0"/></svg> Дисплей и сигналы</h2>
+              <div class="field">
+                <label for="color-scheme">Цветовая схема</label>
+                <select id="color-scheme">
+                  <option value="light">Светлая</option>
+                  <option value="dark">Тёмная</option>
+                  <option value="contrast">Контрастная</option>
+                </select>
+              </div>
+              <div class="field diagnostic-row">
+                <div><label for="setting-display">Дисплей</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О включении дисплея"
+                          aria-controls="help-display" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-display" hidden>
+                    Показывает данные на дисплее устройства. При выключении контроллер заполняет экран чёрным
+                    и прекращает его обновлять. Веб-интерфейс остаётся доступен.
+                  </div>
+                </div>
+                <input id="setting-display" name="TFT_OFF" type="checkbox" role="switch">
+              </div>
+              <div class="field diagnostic-row">
+                <div><label for="setting-rotation">Поворот дисплея на 180°</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О повороте дисплея"
+                          aria-controls="help-rotation" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-rotation" hidden>
+                    Для перевёрнутого монтажа экрана. Поворот применяется после сохранения настроек
+                    и сохраняется при перезапуске.
+                  </div>
+                </div>
+                <input id="setting-rotation" name="TFT_180" type="checkbox" role="switch">
+              </div>
+              <div class="field diagnostic-row">
+                <div><label for="setting-display-reset">Переинициализация дисплея каждый час</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О переинициализации дисплея"
+                          aria-controls="help-display-reset" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-display-reset" hidden>
+                    Пока дисплей включён, контроллер раз в час заново настраивает его и перерисовывает экран.
+                  </div>
+                </div>
+                <input id="setting-display-reset" name="TFT_RST" type="checkbox" role="switch">
+              </div>
+              <div class="field diagnostic-row">
+                <div><label for="setting-beep">Звуковой сигнал</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="О звуковом сигнале"
+                          aria-controls="help-beep" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-beep" hidden>
+                    Разрешает звуковой сигнал при запуске и короткие сигналы при обновлении графиков на дисплее.
+                  </div>
+                </div>
+                <input id="setting-beep" name="BEEP" type="checkbox" role="switch">
+              </div>
+              <div class="field diagnostic-row">
+                <div><label for="setting-refresh">Обновление веб-страницы раз в минуту</label>
+                  <button type="button" class="diagnostic-help-button" aria-label="Об автообновлении показаний"
+                          aria-controls="help-web-refresh" aria-expanded="false">i</button>
+                  <div class="diagnostic-help" id="help-web-refresh" hidden>
+                    Пока веб-интерфейс открыт, он раз в минуту запрашивает свежие показания и историю измерений.
+                    Кнопка «Обновить» доступна в любом режиме.
+                  </div>
+                </div>
+                <input id="setting-refresh" name="UPDATE" type="checkbox" role="switch">
+              </div>
+            </article>
+          </div>
+          <div class="actions">
+            <button type="button" id="cancel-settings" class="outline">Отменить</button>
+            <button type="submit" class="primary">Сохранить настройки</button>
+          </div>
+        </fieldset>
+        <p id="settings-message" class="note" role="status"></p>
+      </form>
+    </section>
+    <section id="info" hidden aria-labelledby="info-title">
+      <h1 id="info-title">Инфо</h1>
+      <div class="grid">
+        <article class="card">
+          <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h8v8H4zM6 4V2m4 2V2M6 12v2m4-2v2M4 6H2m2 4H2m10-4h2m-2 4h2"/></svg> Устройство</h2>
+          <dl class="facts">
+            <div><dt>Прошивка</dt><dd id="firmware">—</dd></div>
+            <div><dt>Веб-интерфейс</dt><dd>v1.0</dd></div>
+            <div><dt>Внешняя Flash</dt><dd id="flash">—</dd></div>
+            <div><dt>Время работы</dt><dd id="uptime">—</dd></div>
+            <div><dt>Наработка блока</dt><dd id="runtime-unit">—</dd></div>
+            <div><dt>Наработка вентилятора</dt><dd id="runtime-motor">—</dd></div>
+            <div><dt>Наработка обогревателя</dt><dd id="runtime-heat">—</dd></div>
+            <div><dt>Восстановление при старте</dt><dd id="runtime-source">—</dd></div>
+            <div><dt>Почасовая копия (BKP)</dt><dd id="runtime-backup">—</dd></div>
+            <div><dt>Суточная копия (Flash)</dt><dd id="runtime-flash">—</dd></div>
+          </dl>
+        </article>
+        <article class="card">
+          <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 2h12v8h-2.5v2H10v2H6v-2H4.5v-2H2zM5.5 4v2M8 4v2m2.5-2v2"/></svg> Сеть</h2>
+          <dl class="facts">
+            <div><dt>IP-адрес</dt><dd id="ip">—</dd></div>
+            <div><dt>Ethernet</dt><dd id="ethernet">—</dd></div>
+            <div><dt>Шлюз</dt><dd id="actual-gateway">—</dd></div>
+            <div><dt>MAC-адрес</dt><dd id="mac">—</dd></div>
+            <div><dt>Назначение адреса</dt><dd id="address-mode">—</dd></div>
+            <div><dt>Обновление часов по NTP</dt><dd id="clock">—</dd></div>
+          </dl>
+        </article>
+        <article class="card">
+          <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3.5H3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2M5 3h1a2 2 0 0 1 4 0h1v2H5zM4.2 8l.9.9 1.6-1.6m-2.5 4 .9.9 1.6-1.6M9 8h2.8M9 11.3h2.8"/></svg> Диагностика</h2>
+          <dl class="facts">
+            <div class="diagnostic-row">
+              <dt>Датчик подвала <button type="button" class="diagnostic-help-button"
+                    aria-label="Коды ошибок датчика подвала" aria-controls="dht-help"
+                    aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="dht-help" hidden>
+                  <strong>Коды датчиков DHT22</strong>
+                  <dl>
+                    <dt><code>0x00</code></dt><dd>Измерение прочитано успешно.</dd>
+                    <dt><code>0x10</code></dt><dd>Датчик не подал первый низкий импульс ответа.</dd>
+                    <dt><code>0x11</code></dt><dd>После первого низкого импульса не появился высокий уровень.</dd>
+                    <dt><code>0x12</code></dt><dd>Нет низкого импульса в начале бита данных.</dd>
+                    <dt><code>0x13</code></dt><dd>Не появился высокий уровень при чтении бита.</dd>
+                    <dt><code>0x14</code></dt><dd>Нет завершающего низкого импульса кадра.</dd>
+                    <dt><code>0x15</code></dt><dd>Контрольная сумма кадра не совпала.</dd>
+                    <dt><code>0x16</code></dt><dd>Температура и влажность одновременно равны нулю.</dd>
+                    <dt><code>0x17</code></dt><dd>Вывод датчика не настроен.</dd>
+                  </dl>
+                </div>
+              </dt>
+              <dd id="inside-health">—</dd>
+            </div>
+            <div class="diagnostic-row">
+              <dt>Датчик улицы <button type="button" class="diagnostic-help-button"
+                    aria-label="Коды ошибок уличного датчика" aria-controls="dht-help"
+                    aria-expanded="false">i</button></dt>
+              <dd id="outside-health">—</dd>
+            </div>
+            <div class="diagnostic-row">
+              <dt>Ошибки чтения (подвал / улица) <button type="button" class="diagnostic-help-button"
+                    aria-label="Что означают счётчики ошибок чтения" aria-controls="read-errors-help"
+                    aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="read-errors-help" hidden>
+                  Число неудачных опросов с момента запуска контроллера.
+                  Первое число относится к датчику подвала, второе — к уличному.
+                  Каждая неудачная попытка увеличивает счётчик на один.
+                </div>
+              </dt>
+              <dd id="errors">—</dd>
+            </div>
+            <div><dt>Вентилятор</dt><dd id="fan-health">—</dd></div>
+            <div class="diagnostic-row">
+              <dt>Ток / смещение нуля <button type="button" class="diagnostic-help-button"
+                    aria-label="Что означают ток и смещение нуля" aria-controls="current-help"
+                    aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="current-help" hidden>
+                  <p><strong>Ток (мА)</strong> — ток вентилятора по датчику ACS758.</p>
+                  <p><strong>Смещение нуля (мВ)</strong> — опорное напряжение на выходе датчика при нулевом токе.
+                    Прошивка использует его при расчёте тока. Смещение берётся из автокалибровки или из настроек.</p>
+                </div>
+              </dt>
+              <dd id="current">—</dd>
+            </div>
+          </dl>
+        </article>
+        <article class="card">
+          <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="m8.5 6.1-6.2 6.2a1.1 1.1 0 0 0 1.5 1.6l6.3-6.3a3.1 3.1 0 0 0 4-3.7l-2 2-1.9-1.9 2-2a3.1 3.1 0 0 0-3.7 4.1Z"/><path d="m1.6 3.2 1.6-1.6 3.1 3.1-1.6 1.6zM5.5 5.5 7 7m2 2 5 5"/></svg> Обслуживание</h2>
+          <a class="outline install-link" href="/install">Обновить веб-интерфейс</a>
+          <p class="note">Установка полностью заменяет файлы интерфейса во внешней Flash.</p>
+          <div class="maintenance-actions">
+            <button type="button" class="outline" id="fan-test">Тест вентилятора</button>
+            <button type="button" class="outline" id="current-calibration">Калибровка ACS758</button>
+            <button type="button" class="outline" id="reboot">Перегрузка</button>
+          </div>
+          <p class="note" id="fan-test-status" role="status"></p>
+          <p class="note" id="current-calibration-status" role="status"></p>
+          <p class="note" id="reboot-status" role="status"></p>
+        </article>
+        <article class="card log-card">
+          <h2 id="log-title">Журнал событий</h2>
+          <pre id="diag-log" class="diag-log" tabindex="0" aria-labelledby="log-title"></pre>
+          <div class="log-actions">
+            <button type="button" class="outline" id="diag-refresh">Обновить</button>
+            <button type="button" class="outline" id="diag-clear">Очистить</button>
+            <button type="button" class="outline" id="diag-save">Сохранить</button>
+            <span id="diag-status" role="status"></span>
+          </div>
+        </article>
+      </div>
+    </section>
+  </main>
+</body>
+</html>
