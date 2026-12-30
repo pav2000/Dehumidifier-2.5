@@ -86,7 +86,11 @@ function showStatus(status) {
   showSensor('outside', outside);
   write('fan', status.fan ? 'Вентилятор включён' : 'Вентилятор выключен');
   write('fan-reason', fanReason(status));
-  byId('fan-card').classList.toggle('running', Boolean(status.fan));
+  const card = byId('fan-card');
+  const fault = status.fanOk === 0 && Boolean(status.currentValid);
+  card.classList.toggle('running', Boolean(status.fan) && !fault);
+  card.classList.toggle('fault', fault);
+  card.querySelector('.fan-warning').hidden = !fault;
   write('active-mode', modes[status.mode] ?? 'Неизвестный режим');
   write('dryness', !inside[5] || !outside[5] ? 'Ожидание показаний влажности' :
     outside[2] < inside[2] ? 'На улице суше' :
@@ -356,6 +360,7 @@ function refresh(includeHistory = true) {
       byId('connection').classList.remove('error');
     } catch (error) {
       write('connection', 'Нет связи с API. Показания могли устареть.');
+      byId('fan-card').classList.remove('running');
       byId('connection').classList.add('error');
     }
     if (!includeHistory || byId('home').hidden) return;

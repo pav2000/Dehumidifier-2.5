@@ -60,14 +60,54 @@
     <section id="home" aria-label="Главная">
       <div class="readings">
         <article class="card hero" id="fan-card">
-          <div class="fan-icon" aria-hidden="true"><i></i><i></i><i></i><b></b></div>
           <div class="hero-copy">
             <h1 id="fan">Вентилятор</h1>
+            <small class="fan-warning" hidden>Ошибка теста вентилятора</small>
             <p id="fan-reason"></p>
             <small id="dryness">Ожидание показаний</small>
             <small id="active-mode"></small>
           </div>
-          <div class="landscape" aria-hidden="true"><i class="cloud"></i><i class="hill"></i><i class="house"></i></div>
+          <svg viewBox="0 0 300 210" class="cellar" aria-hidden="true">
+          <circle cx="231" cy="47" r="29" fill="#ffcd65"/>
+          <path fill="#fff" opacity=".8" d="M8 60q0-12 15-12a19 19 0 0 1 37 3q19-5 19 9Z"/>
+          <path fill="#77bada" d="M0 146Q52 79 123 126T300 87V220H0"/>
+          <path fill="#399d93" d="M0 151Q61 110 135 138T300 118V212H0"/>
+          <path fill="#33667c" d="M0 151H300V225H0"/>
+          <path fill="#175b68" d="M252 145l16-33h-7l13-28 13 28h-7l16 33zM10 150l22-54 22 54z"/>
+          <path fill="#fdf8e8" d="M80 148V85L150 34 220 85V148Z"/>
+          <path d="M189 62V39h14v34M68 91l82-62 82 62" fill="none" stroke="#215078" stroke-linejoin="round" stroke-width="11"/>
+          <path d="M101 94h29v32h-29zM169 94h29v32h-29z" fill="#66bcea"/>
+          <path stroke="#fff" stroke-width="3" d="M115 94v32m68-32v32M101 110h29m39 0h29"/>
+          <path fill="#194163" stroke="#e3f3ff" stroke-width="5" d="M80 149h140v47H80z"/>
+          <path d="M49 125h13v47h51m74 0h50V58h17" fill="none" stroke="#e1f7ff" stroke-width="10" stroke-linejoin="round"/>
+          <g fill="none" stroke-width="4" stroke-linecap="round" stroke-linejoin="round">
+            <g class="supply">
+              <path class="flow" d="M49 125H62V172H110"/>
+              <path d="M106 166l7 6-7 6"/>
+            </g>
+            <g class="exhaust">
+              <path class="flow" d="M187 172H237V58H252"/>
+              <path d="M248 52l7 6-7 6"/>
+            </g>
+          </g>
+          <g transform="translate(150 172)">
+            <circle r="22" fill="var(--fan-fill)" stroke="#b9ddf4" stroke-width="2"/>
+            <g class="impeller" fill="currentColor">
+              <path id="fan-blade" d="M-2-3Q-11-18 2-19Q7-19 9-16Q2-11 2-3Z"/>
+              <use href="#fan-blade" transform="rotate(51.43)"/>
+              <use href="#fan-blade" transform="rotate(102.86)"/>
+              <use href="#fan-blade" transform="rotate(154.29)"/>
+              <use href="#fan-blade" transform="rotate(205.71)"/>
+              <use href="#fan-blade" transform="rotate(257.14)"/>
+              <use href="#fan-blade" transform="rotate(308.57)"/>
+              <circle r="4.5"/>
+            </g>
+          </g>
+          <g class="fault-mark" transform="translate(171 156)">
+            <circle r="11" fill="#bd2036" stroke="white" stroke-width="2"/>
+            <path d="M0-5V1M0 5v.1" stroke="white" stroke-width="3" stroke-linecap="round"/>
+          </g>
+          </svg>
         </article>
         <article class="card">
           <h2><svg class="icon icon-outline indoor" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M2 6.5 8 1.5l6 5M3.5 5.3v5.2h9V5.3M8 10.5v4m-2-2 2 2 2-2"/></svg> Подвал</h2>
@@ -332,7 +372,7 @@
           <h2><svg class="icon icon-outline" aria-hidden="true" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M4 4h8v8H4zM6 4V2m4 2V2M6 12v2m4-2v2M4 6H2m2 4H2m10-4h2m-2 4h2"/></svg> Устройство</h2>
           <dl class="facts">
             <div><dt>Прошивка</dt><dd id="firmware">—</dd></div>
-            <div><dt>Веб-интерфейс</dt><dd>v1.1</dd></div>
+            <div><dt>Веб-интерфейс</dt><dd>v1.2</dd></div>
             <div><dt>Внешняя Flash</dt><dd id="flash">—</dd></div>
             <div><dt>Время работы</dt><dd id="uptime">—</dd></div>
             <div><dt>Наработка блока</dt><dd id="runtime-unit">—</dd></div>
