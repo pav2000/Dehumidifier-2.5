@@ -16,6 +16,8 @@
 
 #include <string.h>
 #include "app_config.h"
+#include "control.h"
+#include "control_policy.h"
 #include "stm32f1xx_hal.h"
 #include "cmsis_os2.h"
 #include "FreeRTOS.h"
@@ -62,6 +64,7 @@ void AppState_PublishStatus(void)
         .current = sensors.CurrentACS758, .offset = sensors.offsetACS758,
         .currentValid = sensors.currentValid,
         .configFlags = setting.flag, .mode = (uint8_t)setting.mode,
+        .fanReason = Control_MotorTestActive() ? FAN_TESTING : sensors.fanReason,
         .inErr = sensors.inErr, .outErr = sensors.outErr, .flags = sensors.flags
     };
     uint32_t irqState = __get_PRIMASK();
@@ -252,6 +255,7 @@ void AppState_LoadDefaults(void)
     sensors.CurrentACS758 = 0;
     sensors.currentValid = false;
     sensors.autoOffsetValid = false;
+    sensors.fanReason = FAN_WAIT;
     sensors.flags = 0x00;
     appNetworkFlags = 0;
     memset(&s_networkStatus, 0, sizeof(s_networkStatus));

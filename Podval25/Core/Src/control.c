@@ -64,6 +64,7 @@ static void AccountRuntime(void);
  */
 static void StopForBlockOff(void)
 {
+    sensors.fanReason = FAN_DISABLED;
     s_motorTestPhase = MOTOR_TEST_IDLE;
     if (s_fanServiceStatus == FAN_SERVICE_RUNNING) { s_fanServiceStatus = FAN_SERVICE_CANCELLED; }
     if (FLAG_FAN_CHECK) { Control_FanOff(); }
@@ -282,6 +283,7 @@ static uint32_t s_heatRemainder; /**< Неучтённое время работ
 void Control_SetMode(TYPE_MODE mode)
 {
     mode = ControlPolicy_NormalizeMode(mode);
+    if (mode != setting.mode) { sensors.fanReason = FAN_WAIT; }
     setting.mode = mode;
 }
 
@@ -839,6 +841,7 @@ static void RecalculateAverages(void)
     }
     else if (setting.mode != HOOD_ON)
     {
+        sensors.fanReason = setting.mode == BLOCK_OFF ? FAN_DISABLED : FAN_SENSOR_ERROR;
         if (s_dhtFailedPolls >= DHT_FAN_STOP_FAILURES) { Control_FanOff(); }
 #ifdef APP_USE_HEAT
         Control_HeatOff();
@@ -1006,6 +1009,7 @@ void Control_CheckOn(void)
 #ifdef APP_USE_HEAT
     if (decision.heat == CONTROL_RELAY_OFF) { Control_HeatOff(); }
 #endif
+    sensors.fanReason = decision.reason;
     if (decision.fan == CONTROL_RELAY_ON) { Control_FanOn(); }
     else if (decision.fan == CONTROL_RELAY_OFF) { Control_FanOff(); }
 #ifdef APP_USE_HEAT

@@ -135,14 +135,14 @@ static __attribute__((noinline)) void Http_ApiStatus(uint8_t sock, uint32_t upti
              "{\"firmware\":%d,\"flashBytes\":%lu,\"uptimeSeconds\":%lu,"
              "\"ip\":\"%s\",\"gateway\":\"%s\",\"mac\":\"%s\",\"dhcpActive\":%u,\"dhcpEnabled\":%u,"
              "\"link\":%u,\"mode\":%u,\"fan\":%u,\"fanOk\":%u,\"current\":%u,\"currentValid\":%u,\"offset\":%u,"
-             "\"rtcReadable\":%u,\"clockValid\":%u,\"hour\":%u,\"minute\":%u,\"autoUpdate\":%u,",
+             "\"rtcReadable\":%u,\"clockValid\":%u,\"hour\":%u,\"minute\":%u,\"autoUpdate\":%u,\"fanReason\":%u,",
              APP_VERSION, (unsigned long)Sf_Capacity(), (unsigned long)uptimeSeconds,
              AppIpToString(ip, localIp), AppIpToString(gateway, localGateway), mac,
              Network_DhcpActive(), Network_DhcpEnabled(),
              status.linkUp, status.mode, APP_GETBIT(status.flags, FAN_BIT),
              APP_GETBIT(status.flags, TEST_BIT), status.current, status.currentValid, status.offset,
              status.rtcReadable, status.clockValid, status.hour, status.minute,
-             APP_GETBIT(status.configFlags, fUPDATE));
+             APP_GETBIT(status.configFlags, fUPDATE), status.fanReason);
     if (used < 0 || (size_t)used >= sizeof(httpWorkspace.text))
     {
         Http_Text(sock, "500 Internal Server Error", "Ошибка формирования статуса.");

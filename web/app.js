@@ -33,11 +33,41 @@ function request(path, options, responseType = 'json') {
   return job;
 }
 
+// Формула Магнуса над водой. API передаёт сотые доли °C и %.
+function dewPoint(temp, rel) {
+  if (!Number.isFinite(temp) || !Number.isFinite(rel) || rel <= 0 || rel > 10000) return null;
+  const t = temp / 100;
+  const gamma = Math.log(rel / 10000) + 17.62 * t / (243.12 + t);
+  return 243.12 * gamma / (17.62 - gamma);
+}
+
+// FanReason из control_policy.h. Старая прошивка не передаёт поле.
+function fanReason(status) {
+  switch (status.fanReason) {
+    case 0: return 'Ожидание следующего замера';
+    case 1: return 'Устройство отключено в настройках';
+    case 2: return 'Постоянная вытяжка';
+    case 3: return 'Охлаждение наружным воздухом';
+    case 4: return 'Температура подвала достигла нижнего порога';
+    case 5: return 'Недостаточный перепад температур';
+    case 6: return 'Осушение наружным воздухом';
+    case 7: return 'Наружный воздух не суше воздуха в подвале';
+    case 8: return 'Недостаточная разница абсолютной влажности';
+    case 9: return status.fan ? 'Ошибка датчика, работа продолжается до повторной проверки' :
+      'Нет достоверных показаний датчиков';
+    case 10: return 'Проверка вентилятора';
+    case 11: return 'Приоритет нагрева';
+    default: return '';
+  }
+}
+
 function showSensor(side, sample) {
   const [temp, rel, abs, error, , valid] = sample;
   write(side + '-temp', valid ? fixed(temp, '°C') : '—');
   write(side + '-rel', valid ? fixed(rel, '%') : '—');
   write(side + '-abs', valid ? fixed(abs, 'г/м³') : '—');
+  const dew = valid && !error ? dewPoint(temp, rel) : null;
+  write(side + '-dew', dew === null ? '—' : number.format(Math.round(dew * 10) / 10 || 0) + ' °C');
   write(side + '-health', error ? 'Ошибка 0x' + error.toString(16).toUpperCase() :
     valid ? 'В норме' : 'Ожидание замера');
   byId(side + '-health').classList.toggle('error', Boolean(error));
@@ -55,6 +85,7 @@ function showStatus(status) {
   showSensor('inside', inside);
   showSensor('outside', outside);
   write('fan', status.fan ? 'Вентилятор включён' : 'Вентилятор выключен');
+  write('fan-reason', fanReason(status));
   byId('fan-card').classList.toggle('running', Boolean(status.fan));
   write('active-mode', modes[status.mode] ?? 'Неизвестный режим');
   write('dryness', !inside[5] || !outside[5] ? 'Ожидание показаний влажности' :

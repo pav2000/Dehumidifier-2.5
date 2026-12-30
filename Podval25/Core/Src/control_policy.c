@@ -84,6 +84,7 @@ ControlDecision ControlPolicy_Evaluate(TYPE_MODE mode, int16_t tempIn, int16_t t
     if (tempIn <= APP_TEMP_LOW)
     {
         decision.fan = CONTROL_RELAY_OFF;
+        decision.reason = FAN_HEATING;
         decision.heat = CONTROL_RELAY_ON;
         return decision;
     }
@@ -96,35 +97,41 @@ ControlDecision ControlPolicy_Evaluate(TYPE_MODE mode, int16_t tempIn, int16_t t
 
     if (mode == HOOD_ON)
     {
+        decision.reason = FAN_EXHAUST;
         if (!fanOn) { decision.fan = CONTROL_RELAY_ON; }
     }
     /* Охлаждение включается при достаточном перепаде температур. */
     else if (mode == COOLING)
     {
-        if (!fanOn && tempIn > (int16_t)thresholds->temperature &&
-            tempIn - tempOut > (int16_t)thresholds->difference)
+        if (!fanOn && tempIn <= (int16_t)thresholds->temperature)
         {
-            decision.fan = CONTROL_RELAY_ON;
+            decision.reason = FAN_LOW_TEMP;
         }
-        else if (fanOn && tempIn <= tempOut)
+        else if (tempIn - tempOut <= (fanOn ? 0 : (int16_t)thresholds->difference))
         {
-            decision.fan = CONTROL_RELAY_OFF;
+            decision.reason = FAN_TEMP_GAP;
+            if (fanOn) { decision.fan = CONTROL_RELAY_OFF; }
         }
-    }
-    /* При работающем вентиляторе порог отключения ниже порога включения. */
-    else if (fanOn)
-    {
-        if (tempIn <= (int16_t)thresholds->temperature ||
-            absHumidityIn <= absHumidityOut ||
-            absHumidityIn < absHumidityOut + APP_dH_OFF)
+        else
         {
-            decision.fan = CONTROL_RELAY_OFF;
+            decision.reason = FAN_COOLING;
+            if (!fanOn) { decision.fan = CONTROL_RELAY_ON; }
         }
     }
-    else if (tempIn > (int16_t)thresholds->temperature &&
-             absHumidityIn > absHumidityOut + (int16_t)thresholds->difference)
+    else
     {
-        decision.fan = CONTROL_RELAY_ON;
+        /* При равенстве порогу запуска ждём, при равенстве порогу остановки продолжаем. */
+        int32_t gap = (int32_t)absHumidityIn - absHumidityOut;
+        if (tempIn <= (int16_t)thresholds->temperature) { decision.reason = FAN_LOW_TEMP; }
+        else if (gap <= 0) { decision.reason = FAN_NOT_DRIER; }
+        else if (fanOn ? gap < APP_dH_OFF : gap <= thresholds->difference)
+        {
+            decision.reason = FAN_HUMIDITY_GAP;
+        }
+        else { decision.reason = FAN_DRYING; }
+
+        if (fanOn && decision.reason != FAN_DRYING) { decision.fan = CONTROL_RELAY_OFF; }
+        if (!fanOn && decision.reason == FAN_DRYING) { decision.fan = CONTROL_RELAY_ON; }
     }
     return decision;
 }
