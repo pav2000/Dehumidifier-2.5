@@ -33,7 +33,7 @@ typedef enum
     FAN_WAIT = 0, FAN_DISABLED = 1, FAN_EXHAUST = 2, FAN_COOLING = 3,
     FAN_LOW_TEMP = 4, FAN_TEMP_GAP = 5, FAN_DRYING = 6,
     FAN_NOT_DRIER = 7, FAN_HUMIDITY_GAP = 8, FAN_SENSOR_ERROR = 9,
-    FAN_TESTING = 10, FAN_HEATING = 11
+    FAN_TESTING = 10, FAN_HEATING = 11, FAN_TIMED = 12
 } FanReason;
 
 /** Решение для исполнительных реле. */

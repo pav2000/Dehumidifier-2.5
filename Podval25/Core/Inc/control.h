@@ -66,6 +66,7 @@ enum
     CONTROL_SAVE_SETTINGS = 1U << 14, /**< Запросить сохранение настроек. */
     CONTROL_TEST_FAN = 1U << 15, /**< Запросить сервисный тест вентилятора. */
     CONTROL_CALIBRATE_CURRENT = 1U << 16,
+    CONTROL_VENTILATION_TIMER = 1U << 17,
 };
 
 /** Команда изменения настроек. */
@@ -80,6 +81,7 @@ typedef struct
     int16_t timezoneMinutes; /**< Смещение часового пояса, мин. */
     uint8_t mode; /**< Режим работы. */
     uint8_t averageWindow; /**< Число корректных замеров для усреднения. */
+    uint8_t ventilationMinutes;
     bool reset; /**< Запрос перезагрузки после сохранения. */
 } ControlCommand;
 
@@ -230,6 +232,8 @@ CurrentCalibrationStatus Control_ReadCurrentCalibration(uint16_t *offset);
  * @brief Применяет решение о включении вентилятора и нагревателя.
  */
 void Control_CheckOn(void);
+void Control_PollVentilationTimer(void);
+uint32_t Control_VentilationSeconds(void);
 
 /**
  * @brief Запускает последовательность проверки двигателя.

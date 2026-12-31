@@ -165,11 +165,36 @@ void Control_CancelPendingReset(void)
 /**
  * @brief Применяет ожидающие команды к настройкам устройства.
  */
+static volatile uint32_t s_ventilationDeadline;
+static volatile bool s_ventilationActive;
+static bool VentilationAllowed(void);
+
 void Control_ApplyCommands(void)
 {
     ControlCommand command;
     if (s_commands == NULL || s_resetPending ||
         osMessageQueueGet(s_commands, &command, NULL, 0) != osOK) { return; }
+    if (command.fields == CONTROL_VENTILATION_TIMER)
+    {
+        unsigned minutes = command.ventilationMinutes;
+        if (!minutes)
+        {
+            if (s_ventilationActive)
+            {
+                s_ventilationActive = false;
+                Control_FanOff();
+                sensors.fanReason = FAN_WAIT;
+            }
+        }
+        else if ((minutes == 15U || minutes == 30U || minutes == 60U) && VentilationAllowed() &&
+                 !Control_MotorTestActive() && s_fanServiceStatus != FAN_SERVICE_QUEUED)
+        {
+            s_ventilationDeadline = HAL_GetTick() + minutes * 60000U;
+            s_ventilationActive = true;
+            Control_CheckOn();
+        }
+        return;
+    }
     if (command.fields == CONTROL_TEST_FAN)
     {
         StartFanServiceTest();
@@ -1017,6 +1042,34 @@ static bool PollFanServiceTest(void)
     return false;
 }
 
+uint32_t Control_VentilationSeconds(void)
+{
+    uint32_t irqState = __get_PRIMASK();
+    __disable_irq();
+    int32_t remaining = s_ventilationActive ? (int32_t)(s_ventilationDeadline - HAL_GetTick()) : 0;
+    __set_PRIMASK(irqState);
+    return remaining > 0 ? ((uint32_t)remaining + 999U) / 1000U : 0;
+}
+
+static bool VentilationAllowed(void)
+{
+    uint16_t minimum, difference;
+    Control_ModeThresholds(setting.mode, &minimum, &difference);
+    if (minimum < APP_TEMP_LOW) { minimum = APP_TEMP_LOW; }
+    return setting.mode != BLOCK_OFF && !s_startupCurrentPending && !s_rebootRequested &&
+        s_inWindow.count != 0 && s_outWindow.count != 0 &&
+        sensors.inErr == DHT22_ErrSuccess && sensors.outErr == DHT22_ErrSuccess &&
+        sensors.av_tIn > (int16_t)minimum;
+}
+
+void Control_PollVentilationTimer(void)
+{
+    if (!s_ventilationActive || (Control_VentilationSeconds() && VentilationAllowed())) { return; }
+    s_ventilationActive = false;
+    Control_FanOff();
+    sensors.fanReason = FAN_WAIT;
+}
+
 /**
  * @brief Применяет решение о включении вентилятора и нагревателя.
  */
@@ -1027,6 +1080,15 @@ void Control_CheckOn(void)
     /* Выключенный режим останавливает исполнительные устройства даже во время теста. */
     if (mode == BLOCK_OFF) { StopForBlockOff(); return; }
     if (s_motorTestPhase != MOTOR_TEST_IDLE) { return; }
+    if (s_ventilationActive && VentilationAllowed() && Control_VentilationSeconds())
+    {
+#ifdef APP_USE_HEAT
+        Control_HeatOff();
+#endif
+        sensors.fanReason = FAN_TIMED;
+        if (!FLAG_FAN_CHECK) { Control_FanOn(); }
+        return;
+    }
 
     const ControlDecision decision = ControlPolicy_Evaluate(
         mode, sensors.av_tIn, sensors.av_tOut,

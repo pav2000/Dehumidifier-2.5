@@ -964,6 +964,7 @@ void vReadSensor(void *argument)
       }
     }
     Control_ApplyCommands();
+    Control_PollVentilationTimer();
     bool pairRead = false;
     if (!Control_PollMotorTest())
     {

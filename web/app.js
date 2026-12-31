@@ -57,6 +57,7 @@ function fanReason(status) {
       'Нет достоверных показаний датчиков';
     case 10: return 'Проверка вентилятора';
     case 11: return 'Приоритет нагрева';
+    case 12: return 'Ручное проветривание по таймеру';
     default: return '';
   }
 }
@@ -73,6 +74,19 @@ function showSensor(side, sample) {
   byId(side + '-health').classList.toggle('error', Boolean(error));
 }
 
+function showCondensation(sample) {
+  const surface = byId('surface-temperature').valueAsNumber;
+  const dew = sample?.[5] && !sample[3] ? dewPoint(sample[0], sample[1]) : null;
+  if (!Number.isFinite(surface) || dew === null) {
+    write('condensation-result', 'Нужны температура поверхности и достоверные показания датчика подвала.');
+    return;
+  }
+  const margin = surface - dew;
+  const result = margin <= 0 ? 'Возможен конденсат' : margin < 2 ? 'Малый запас до конденсации' : 'Поверхность теплее точки росы';
+  write('condensation-result', result + ' · запас ' + number.format(margin) + ' °C');
+}
+
+
 function uptime(seconds) {
   const days = Math.floor(seconds / 86400);
   const hours = Math.floor(seconds / 3600) % 24;
@@ -80,10 +94,14 @@ function uptime(seconds) {
   return [days && `${days} д`, hours && `${hours} ч`, `${minutes} мин`].filter(Boolean).join(' ');
 }
 
+const motorCurrent = { count: 0, mean: 0, min: Infinity, max: -Infinity };
+
 function showStatus(status) {
   const { inside, outside } = status;
   showSensor('inside', inside);
   showSensor('outside', outside);
+  showCondensation(inside);
+  showVentilationTimer(status);
   write('fan', status.fan ? 'Вентилятор включён' : 'Вентилятор выключен');
   write('fan-reason', fanReason(status));
   const card = byId('fan-card');
@@ -93,7 +111,7 @@ function showStatus(status) {
   card.querySelector('.fan-warning').hidden = !fault;
   write('active-mode', modes[status.mode] ?? 'Неизвестный режим');
   write('dryness', !inside[5] || !outside[5] ? 'Ожидание показаний влажности' :
-    outside[2] < inside[2] ? 'На улице суше' :
+    outside[2] < inside[2] ? 'На улице суше на ' + number.format((inside[2] - outside[2]) / 100) + ' г/м³' :
     outside[2] > inside[2] ? 'На улице влажнее' : 'Абс. влажность одинаковая');
   write('firmware', 'v' + status.firmware);
   write('flash', status.flashBytes ? number.format(status.flashBytes / 1048576) + ' Мб' : 'Недоступна');
@@ -115,6 +133,18 @@ function showStatus(status) {
     : status.rtcReadable === 0 ? 'RTC недоступен' : 'Время не установлено');
   write('errors', `${inside[4]} / ${outside[4]}`);
   const currentValid = status.currentValid === undefined || Boolean(status.currentValid);
+  write('hero-current', currentValid && Number.isFinite(status.current)
+    ? 'Ток двигателя ' + number.format(status.current / 1000) + ' А' : '');
+  card.classList.toggle('testing', status.fanReason === 10 && !fault);
+  if (status.fan && currentValid && Number.isFinite(status.current) && status.fanReason !== 10) {
+    motorCurrent.count++;
+    motorCurrent.mean += (status.current - motorCurrent.mean) / motorCurrent.count;
+    motorCurrent.min = Math.min(motorCurrent.min, status.current);
+    motorCurrent.max = Math.max(motorCurrent.max, status.current);
+  }
+  write('motor-current-summary', motorCurrent.count
+    ? [motorCurrent.min, motorCurrent.mean, motorCurrent.max].map(value => Math.round(value)).join(' / ') +
+      ' мА · замеров: ' + motorCurrent.count : 'Ожидание замеров при работающем двигателе');
   write('fan-health', currentValid ? (status.fanOk ? 'Ошибок нет' : 'Ошибка теста') : 'Ток недостоверен');
   write('current', `${currentValid ? status.current + ' мА' : '—'} / ${number.format(status.offset / 10)} мВ`);
 }
@@ -148,11 +178,14 @@ function ageLabel(seconds) {
   return seconds % 3600 === 0 ? `−${seconds / 3600} ч` : `−${Math.round(seconds / 60)} мин`;
 }
 
+
+let selectedHistoryIndex = null;
+
 function drawGraph(id, column, colors) {
   const surface = canvasSurface(id);
   if (!surface) return;
   const { ctx, width, height, left, right } = surface;
-  const points = history?.points ?? [];
+  const points = visibleHistory();
   const series = [plotSeries(points, column, 1), plotSeries(points, column + 1, 2)];
   const values = series.flat().filter(value => value !== null);
   const min = values.length ? Math.floor(Math.min(...values) - .1) : 0;
@@ -160,6 +193,13 @@ function drawGraph(id, column, colors) {
   const top = 11;
   const bottom = height - 23;
   const span = right - left;
+  ctx.fillStyle = colors.getPropertyValue('--fan-band');
+  points.forEach((point, index) => {
+    if (eventState(point, 'fan') !== true) return;
+    const start = Math.round(left + span * index / points.length);
+    const end = Math.round(left + span * (index + 1) / points.length);
+    ctx.fillRect(start, top, end - start, bottom - top);
+  });
   const y = value => bottom - (value - min) / (max - min) * (bottom - top);
   ctx.font = '12px system-ui, sans-serif';
   ctx.fillStyle = colors.getPropertyValue('--muted');
@@ -202,13 +242,22 @@ function drawGraph(id, column, colors) {
     });
     ctx.stroke();
   });
+  if (selectedHistoryIndex !== null && selectedHistoryIndex < points.length) {
+    const x = left + span * (selectedHistoryIndex + 1) / points.length;
+    ctx.strokeStyle = colors.getPropertyValue('--muted');
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, top);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+  }
 }
 
 function drawTrack(kind, colors) {
   const surface = canvasSurface(kind + '-track');
   if (!surface) return;
   const { ctx, height, left, right } = surface;
-  const points = history?.points ?? [];
+  const points = visibleHistory();
   const size = (right - left) / points.length;
   const active = colors.getPropertyValue(kind === 'dry' ? '--track-dry' : '--track-fan');
   const inactive = colors.getPropertyValue('--track-off');
@@ -229,9 +278,221 @@ function drawHistory() {
   drawGraph('temperature', 0, colors);
   drawGraph('humidity', 2, colors);
   drawTrack('dry', colors);
-  drawTrack('fan', colors);
+  showHistorySummary();
+  showFanEvents();
+  showDryingEstimates();
+
 }
 
+function selectHistorySample(index) {
+  const points = visibleHistory();
+  if (!points.length) return;
+  selectedHistoryIndex = Math.max(0, Math.min(points.length - 1, index));
+  const point = points[selectedHistoryIndex];
+  const value = (column, unit) => point[5] & (1 << (column % 2)) ? fixed(point[column], unit) : '—';
+  const fan = eventState(point, 'fan');
+  const output = byId('history-sample');
+  output.hidden = false;
+  output.textContent = [
+    ageLabel((points.length - 1 - selectedHistoryIndex) * history.stepSeconds),
+    `Подвал ${value(0, '°C')} / ${value(2, 'г/м³')}`,
+    `Улица ${value(1, '°C')} / ${value(3, 'г/м³')}`,
+    'Вентилятор: ' + (fan === null ? 'нет данных' : fan ? 'включён' : 'выключен')
+  ].join(' · ');
+  drawHistory();
+}
+
+for (const id of ['temperature', 'humidity']) {
+  const canvas = byId(id);
+  const selectAtPointer = event => {
+    const rect = canvas.getBoundingClientRect();
+    const relative = (event.clientX - rect.left - 44) / (rect.width - 62);
+    selectHistorySample(Math.floor(relative * visibleHistory().length));
+  };
+  canvas.addEventListener('pointermove', event => {
+    if (event.pointerType === 'mouse') selectAtPointer(event);
+  });
+  canvas.addEventListener('pointerdown', selectAtPointer);
+  canvas.addEventListener('keydown', event => {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    selectHistorySample((selectedHistoryIndex ?? visibleHistory().length) + (event.key === 'ArrowLeft' ? -1 : 1));
+  });
+}
+function visibleHistory() {
+  const points = history?.points ?? [];
+  const hours = byId('history').hidden ? 0 : Number(byId('history-period').value);
+  return hours && history?.stepSeconds > 0
+    ? points.slice(-Math.max(1, Math.floor(hours * 3600 / history.stepSeconds)))
+    : points;
+}
+
+function showFanEvents() {
+  if (byId('events').hidden) return;
+  const points = history?.points ?? [];
+  const filter = byId('event-filter').value;
+  const entries = [];
+  let previous = null;
+  points.forEach((point, index) => {
+    const running = eventState(point, 'fan');
+    if (running !== null && previous !== null && running !== previous &&
+        (filter === 'all' || filter === (running ? 'on' : 'off'))) {
+      const row = document.createElement('li');
+      const age = ageLabel((points.length - 1 - index) * history.stepSeconds);
+      row.textContent = age + ' · ' + (running ? 'Вентилятор включился' : 'Вентилятор остановился');
+      entries.unshift(row);
+    }
+    previous = running;
+  });
+  byId('events-export').disabled = entries.length === 0;
+  const list = byId('fan-events');
+  if (entries.length) list.replaceChildren(...entries);
+  else {
+    const row = document.createElement('li');
+    row.textContent = 'В доступной истории нет подходящих событий.';
+    list.replaceChildren(row);
+  }
+}
+
+function showDryingEstimates() {
+  if (byId('history').hidden) return;
+  const points = visibleHistory();
+  const step = history?.stepSeconds ?? 0;
+  const airflow = byId('airflow-rate').valueAsNumber;
+  const target = byId('humidity-target').valueAsNumber;
+  let moisture = 0;
+  let intervals = 0;
+  for (const point of points) {
+    if (eventState(point, 'fan') !== true || (point[5] & 3) !== 3) continue;
+    moisture += (point[2] - point[3]) / 100;
+    intervals++;
+  }
+  write('water-estimate', !(airflow > 0) ? 'Укажите фактический расход воздуха.' :
+    intervals && step > 0
+      ? 'Чистый вынос влаги по известным интервалам: около ' +
+        number.format(moisture * airflow * step / 3600000) + ' л'
+      : 'Нет достоверных замеров при работающем вентиляторе.');
+
+  const first = points.findIndex(point => point[5] & 1);
+  const last = points.length - 1;
+  const current = points[last]?.[5] & 1 ? points[last][2] / 100 : null;
+  let forecast = 'Недостаточно данных для оценки тренда.';
+  if (!(target > 0)) forecast = 'Укажите целевую абсолютную влажность.';
+  else if (current !== null && current <= target) forecast = 'По последнему замеру цель достигнута.';
+  else if (current !== null && first >= 0 && step * (last - first) >= 1800) {
+    const rate = (points[first][2] / 100 - current) / ((last - first) * step / 3600);
+    forecast = rate > 0 ? 'При сохранении среднего темпа: около ' +
+      number.format((current - target) / rate) + ' ч' : 'За выбранный период влажность не снизилась.';
+  }
+  write('drying-forecast', forecast);
+}
+
+byId('airflow-rate').addEventListener('input', showDryingEstimates);
+byId('humidity-target').addEventListener('input', showDryingEstimates);
+byId('events-export').addEventListener('click', () => {
+  const events = [...byId('fan-events').children].map(row => row.textContent);
+  const url = URL.createObjectURL(new Blob([events.join('\r\n')], {type: 'text/plain;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'dehumidifier-events.txt';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+function showVentilationTimer(status) {
+  const available = Number.isFinite(status?.ventilationSeconds);
+  byId('timer-controls').hidden = !available;
+  if (!available) return;
+  const seconds = status.ventilationSeconds;
+  byId('timer-cancel').hidden = seconds === 0;
+  write('timer-status', seconds ? 'Осталось ' + Math.ceil(seconds / 60) + ' мин' : '');
+}
+
+async function changeVentilationTimer(duration) {
+  const start = byId('timer-start');
+  const cancel = byId('timer-cancel');
+  start.disabled = cancel.disabled = true;
+  try {
+    await request('ventilation/' + duration, {
+      method: 'POST', headers: {'Content-Type': 'application/vnd.podval.settings'}, body: ''
+    }, 'text');
+    await new Promise(resolve => setTimeout(resolve, 350));
+    if (refreshJob) await refreshJob;
+    await refresh(false);
+    if (!Number.isFinite(latestStatus?.ventilationSeconds) ||
+        (duration === 'cancel' ? latestStatus.ventilationSeconds > 0 : latestStatus.ventilationSeconds === 0)) {
+      write('timer-status', 'Контроллер не подтвердил действие. Проверьте режим и датчики.');
+    }
+  } catch {
+    write('timer-status', 'Не удалось отправить команду таймера.');
+  } finally {
+    start.disabled = cancel.disabled = false;
+  }
+}
+
+byId('timer-start').addEventListener('click', () => changeVentilationTimer(byId('timer-duration').value));
+byId('timer-cancel').addEventListener('click', () => changeVentilationTimer('cancel'));
+byId('surface-temperature').addEventListener('input', () => showCondensation(latestStatus?.inside));
+const historyFullscreen = byId('history-fullscreen');
+const fullscreenCharts = byId('history-content');
+function closeExpandedCharts() {
+  fullscreenCharts.classList.remove('charts-expanded');
+  document.body.classList.remove('charts-modal-open');
+  byId('history-close-fullscreen').hidden = true;
+  historyFullscreen.focus();
+}
+historyFullscreen.addEventListener('click', () => {
+  fullscreenCharts.classList.add('charts-expanded');
+  document.body.classList.add('charts-modal-open');
+  const close = byId('history-close-fullscreen');
+  close.hidden = false;
+  close.focus();
+});
+byId('history-close-fullscreen').addEventListener('click', closeExpandedCharts);
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && fullscreenCharts.classList.contains('charts-expanded')) closeExpandedCharts();
+});
+byId('history-period').addEventListener('change', () => {
+  selectedHistoryIndex = null;
+  byId('history-sample').hidden = true;
+  drawHistory();
+});
+byId('event-filter').addEventListener('change', showFanEvents);
+function showHistorySummary() {
+  const count = history?.stepSeconds > 0 ? Math.floor(86400 / history.stepSeconds) : 0;
+  const points = count ? history.points.slice(-count) : [];
+  byId('history-export').disabled = !history?.points.length;
+  let observed = 0;
+  let active = 0;
+  let starts = 0;
+  let previous = null;
+  for (const point of points) {
+    const running = eventState(point, 'fan');
+    if (running !== null) observed++;
+    if (running) active++;
+    if (running && previous === false) starts++;
+    previous = running;
+  }
+  write('fan-summary', observed
+    ? `Около ${number.format(active * history.stepSeconds / 3600)} ч работы · ${starts} включений по замерам · ${number.format(100 * active / observed)} % времени с известным состоянием`
+    : 'Нет достоверных данных о работе вентилятора');
+}
+
+byId('history-export').addEventListener('click', () => {
+  const rows = ['Секунд до последнего замера;Подвал °C;Улица °C;Подвал г/м³;Улица г/м³;Вентилятор'];
+  history.points.forEach((point, index) => {
+    const seconds = (history.points.length - 1 - index) * history.stepSeconds;
+    const readings = point.slice(0, 4).map((value, column) =>
+      point[5] & (1 << (column % 2)) ? (value / 100).toFixed(2).replace('.', ',') : '');
+    const state = eventState(point, 'fan');
+    rows.push([seconds, ...readings, state === null ? '' : Number(state)].join(';'));
+  });
+  const url = URL.createObjectURL(new Blob(['\uFEFF', rows.join('\r\n')], {type: 'text/csv;charset=utf-8'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'dehumidifier-history.csv';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
 function settingsMessage(message, error = false) {
   write('settings-message', message);
   byId('settings-message').classList.toggle('error', error);
@@ -251,6 +512,8 @@ function showThresholds() {
 
 function fillSettings(config) {
   saved = config;
+  byId('settings-export').disabled = false;
+  byId('settings-import').disabled = false;
   fields.forEach(name => {
     input(name).value = name === 'timezone' ? Number((config.timezone / 60).toFixed(6)) : config[name];
   });
@@ -259,6 +522,42 @@ function fillSettings(config) {
   editing = false;
 }
 
+byId('settings-export').addEventListener('click', () => {
+  if (!saved) return;
+  const url = URL.createObjectURL(new Blob([JSON.stringify(saved, null, 2)], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'dehumidifier-settings.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+byId('settings-import').addEventListener('change', async event => {
+  const picker = event.currentTarget;
+  const file = picker.files[0];
+  picker.value = '';
+  if (!file || !saved || saving || settingsJob) return;
+  try {
+    if (file.size > 32768) throw Error('Файл слишком большой.');
+    const config = JSON.parse(await file.text());
+    if (saving || settingsJob || byId('settings-fields').disabled) return;
+    if (!config || !Number.isInteger(config.flags) ||
+        !fields.every(name => name === 'ntpServer' || ipFields.includes(name)
+          ? typeof config[name] === 'string' : Number.isFinite(config[name]))) {
+      throw Error('В файле отсутствуют обязательные настройки.');
+    }
+    for (const name of fields) {
+      const field = input(name);
+      field.setCustomValidity('');
+      field.value = name === 'timezone' ? Number((config.timezone / 60).toFixed(6)) : config[name];
+    }
+    Object.keys(flags).forEach(name => { input(name).checked = checkedValue(name, config); });
+    editing = true;
+    showThresholds();
+    settingsMessage('Настройки загружены в форму. Проверьте значения и нажмите «Сохранить».');
+  } catch (error) {
+    settingsMessage('Не удалось загрузить настройки. ' + error.message, true);
+  }
+});
 function loadSettings() {
   if (saving || editing || settingsJob) return settingsJob;
   const fieldset = byId('settings-fields');
@@ -318,6 +617,22 @@ async function saveSettings(event) {
   toggles.forEach(([name]) => parameters.set(name, 'on'));
   const expectedFlags = toggles.reduce((bits, [, bit]) => bits | (1 << bit), 0);
   const flagMask = Object.values(flags).reduce((bits, bit) => bits | (1 << bit), 0);
+  const changes = fields.filter(name => parameters.get(name) !== String(saved?.[name]))
+    .map(name => {
+      const label = input(name).labels?.[0]?.textContent.trim() || name;
+      const before = name === 'timezone' ? saved.timezone / 60 : saved[name];
+      return `${label}: ${before} → ${input(name).value}`;
+    });
+  for (const name of Object.keys(flags)) {
+    if (input(name).checked === checkedValue(name, saved)) continue;
+    const label = input(name).labels?.[0]?.textContent.trim() || name;
+    changes.push(`${label}: ${input(name).checked ? 'вкл.' : 'выкл.'}`);
+  }
+  if (!changes.length) {
+    settingsMessage('Изменений нет.');
+    return;
+  }
+  if (!window.confirm('Сохранить изменения?\n\n' + changes.join('\n'))) return;
   const fieldset = byId('settings-fields');
   saving = fieldset.disabled = true;
   settingsMessage('Сохранение настроек…');
@@ -361,9 +676,10 @@ function refresh(includeHistory = true) {
     } catch (error) {
       write('connection', 'Нет связи с API. Показания могли устареть.');
       byId('fan-card').classList.remove('running');
+      showCondensation(null);
       byId('connection').classList.add('error');
     }
-    if (!includeHistory || byId('home').hidden) return;
+    if (!includeHistory || ['home', 'history', 'events'].every(id => byId(id).hidden)) return;
     try {
       history = await request('history');
       const interval = Math.round(history.stepSeconds / 60);
@@ -418,7 +734,7 @@ async function updateDiagnosticLog(action = 'refresh') {
 
 function showTab() {
   const requested = location.hash.slice(1);
-  const tabs = ['home', 'settings', 'info'];
+  const tabs = ['home', 'history', 'events', 'settings', 'info'];
   const tab = tabs.includes(requested) ? requested : 'home';
   closeDiagnosticHelp();
   tabs.forEach(id => {
@@ -428,7 +744,8 @@ function showTab() {
     else link.removeAttribute('aria-current');
   });
   if (tab === 'settings') loadSettings();
-  if (tab === 'home') drawHistory();
+  byId(tab === 'history' ? 'history-mount' : 'overview-history').append(byId('history-content'));
+  if (tab === 'home' || tab === 'history' || tab === 'events') drawHistory();
   if (tab === 'info') updateDiagnosticLog();
   refresh();
 }
@@ -477,11 +794,23 @@ const quickScheme = colorScheme.cloneNode(true);
 quickScheme.id = 'quick-scheme';
 quickScheme.setAttribute('aria-label', 'Цветовая схема');
 document.querySelector('.topbar-inner').append(quickScheme);
-quickScheme.value = colorScheme.value = document.documentElement.dataset.palette ?? 'light';
+quickScheme.value = colorScheme.value = document.documentElement.dataset.scheme ?? 'light';
+const systemScheme = matchMedia('(prefers-color-scheme: dark)');
+function applyScheme(scheme) {
+  document.documentElement.dataset.scheme = scheme;
+  document.documentElement.dataset.palette = scheme === 'system'
+    ? (systemScheme.matches ? 'dark' : 'light') : scheme;
+}
+systemScheme.addEventListener('change', () => {
+  if (colorScheme.value !== 'system') return;
+  applyScheme('system');
+  drawHistory();
+});
+
 function changeScheme(event) {
   const scheme = event.target.value;
   quickScheme.value = colorScheme.value = scheme;
-  document.documentElement.dataset.palette = scheme;
+  applyScheme(scheme);
   try { localStorage.setItem(colorSchemeKey, scheme); } catch {}
   drawHistory();
 }
@@ -617,8 +946,10 @@ byId('reboot').addEventListener('click', async () => {
     button.disabled = false;
   }
 });
-new ResizeObserver(drawHistory).observe(byId('home'));
+
+new ResizeObserver(drawHistory).observe(byId('history-content'));
 setInterval(() => {
-  if (!latestStatus || latestStatus.autoUpdate) refresh();
+  if (!document.hidden && latestStatus?.ventilationSeconds > 0) refresh(false);
+  else if (!document.hidden && (!latestStatus || latestStatus.autoUpdate)) refresh();
 }, 60000);
 showTab();

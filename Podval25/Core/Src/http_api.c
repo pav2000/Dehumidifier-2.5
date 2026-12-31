@@ -135,14 +135,15 @@ static __attribute__((noinline)) void Http_ApiStatus(uint8_t sock, uint32_t upti
              "{\"firmware\":%d,\"flashBytes\":%lu,\"uptimeSeconds\":%lu,"
              "\"ip\":\"%s\",\"gateway\":\"%s\",\"mac\":\"%s\",\"dhcpActive\":%u,\"dhcpEnabled\":%u,"
              "\"link\":%u,\"mode\":%u,\"fan\":%u,\"fanOk\":%u,\"current\":%u,\"currentValid\":%u,\"offset\":%u,"
-             "\"rtcReadable\":%u,\"clockValid\":%u,\"hour\":%u,\"minute\":%u,\"autoUpdate\":%u,\"fanReason\":%u,",
+             "\"rtcReadable\":%u,\"clockValid\":%u,\"hour\":%u,\"minute\":%u,\"autoUpdate\":%u,\"fanReason\":%u,\"ventilationSeconds\":%lu,",
              APP_VERSION, (unsigned long)Sf_Capacity(), (unsigned long)uptimeSeconds,
              AppIpToString(ip, localIp), AppIpToString(gateway, localGateway), mac,
              Network_DhcpActive(), Network_DhcpEnabled(),
              status.linkUp, status.mode, APP_GETBIT(status.flags, FAN_BIT),
              APP_GETBIT(status.flags, TEST_BIT), status.current, status.currentValid, status.offset,
              status.rtcReadable, status.clockValid, status.hour, status.minute,
-             APP_GETBIT(status.configFlags, fUPDATE), status.fanReason);
+             APP_GETBIT(status.configFlags, fUPDATE), status.fanReason,
+             (unsigned long)Control_VentilationSeconds());
     if (used < 0 || (size_t)used >= sizeof(httpWorkspace.text))
     {
         Http_Text(sock, "500 Internal Server Error", "Ошибка формирования статуса.");
@@ -356,6 +357,25 @@ void Http_ApiDispatch(uint8_t sock, const HttpRequest *request, uint32_t uptimeS
     else if (!request->post && !strcmp(path, "/api/history")) Http_ApiHistory(sock);
     else if (!strcmp(path, "/api/settings")) Http_ApiSettings(sock, request);
     else if (!strcmp(path, "/api/reboot")) Http_ApiReboot(sock, request);
+    else if (request->post && !strncmp(path, "/api/ventilation/", 17))
+    {
+        const char *duration = path + 17;
+        ControlCommand command = { .fields = CONTROL_VENTILATION_TIMER };
+        if (!strcmp(duration, "15")) command.ventilationMinutes = 15;
+        else if (!strcmp(duration, "30")) command.ventilationMinutes = 30;
+        else if (!strcmp(duration, "60")) command.ventilationMinutes = 60;
+        else if (strcmp(duration, "cancel")) {
+            Http_Text(sock, "400 Bad Request", "Недопустимый интервал.");
+            return;
+        }
+        if (!request->settingsContent || !request->hasLength || request->length != 0) {
+            Http_Text(sock, "400 Bad Request", "POST без тела ожидается.");
+        } else if (!Control_QueueCommand(&command)) {
+            Http_Text(sock, "409 Conflict", "Команда не принята.");
+        } else {
+            Http_Text(sock, "202 Accepted", "Команда принята.");
+        }
+    }
     else if (!strcmp(path, "/api/fan-test")) Http_ApiFanTest(sock, request);
     else if (!strcmp(path, "/api/current-calibration")) Http_ApiCurrentCalibration(sock, request);
     else Http_Text(sock, "404 Not Found", "Метод API не найден.");

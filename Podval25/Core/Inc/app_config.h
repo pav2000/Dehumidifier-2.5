@@ -28,7 +28,7 @@ extern "C" {
 #define APP_DEBUG /**< Вывод отладочной информации. */
 /* APP_DEMO ускоряет циклы; APP_USE_HEAT разрешает нагреватель. */
 
-#define APP_VERSION    69 /**< Версия прошивки. */
+#define APP_VERSION    71 /**< Версия прошивки. */
 
 #define APP_GETBIT(b, f)   ((b) & (1U << (f)) ? true : false) /**< Чтение бита. */
 #define APP_SETBIT1(b, f)  ((b) |= (1U << (f))) /**< Установка бита. */
@@ -64,7 +64,7 @@ extern "C" {
 #define APP_AVERAGE_MAX 10U /**< Максимальное окно усреднения. */
 #define APP_AVERAGE_DEFAULT APP_AVERAGE_MAX /**< Окно усреднения по умолчанию. */
 
-#define APP_CHART_POINT 120 /**< Число точек истории. */
+#define APP_CHART_POINT 288 /**< Число точек истории. */
 #define APP_TEMP_UNREAD (-5000) /**< Признак отсутствия температуры. */
 #define APP_HISTORY_IN_VALID  1U /**< Достоверны внутренние показания. */
 #define APP_HISTORY_OUT_VALID 2U /**< Достоверны наружные показания. */
