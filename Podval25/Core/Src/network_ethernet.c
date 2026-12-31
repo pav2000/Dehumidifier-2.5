@@ -225,7 +225,10 @@ static void Network_UseAddress(const wiz_NetInfo *info, bool leased)
                    memcmp(s_activeConfig.gw, info->gw, 4) || memcmp(s_activeConfig.dns, info->dns, 4);
     s_dhcpActive = leased;
     if (!changed && !sourceChanged) { return; }
-    if (addressChanged) { close(HTTP_SOCK); }
+    if (addressChanged) {
+        close(HTTP_SOCK);
+        close(HTTP_SOCK_SECONDARY);
+    }
     s_activeConfig = *info;
     wizchip_setnetinfo(&s_activeConfig);
     Network_PublishAddress(info);
@@ -350,7 +353,14 @@ void Network_EthernetInit(uint8_t *dnsScratch)
         return;
     }
 
-    int8_t init = wizchip_init(NULL, NULL);
+    /* W5500 выделяет по 16 КиБ отдельно для TX и RX. */
+    uint8_t socketMemory[] = {8, 4, 1, 0, 0, 1, 1, 1};
+    int8_t init = wizchip_init(socketMemory, socketMemory);
+    for (uint8_t sock = 0; init == 0 && sock < sizeof(socketMemory); ++sock) {
+        if (getSn_TXBUF_SIZE(sock) != socketMemory[sock] ||
+            getSn_RXBUF_SIZE(sock) != socketMemory[sock])
+            init = -1;
+    }
     AppDiag_Write(APP_DIAG_EVENT_W5500_INIT,
                   init == 0 ? APP_DIAG_OK : APP_DIAG_W5500_INIT, (uint32_t)init);
     s_networkUnavailable = init != 0;

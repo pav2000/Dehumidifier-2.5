@@ -12,7 +12,7 @@ static SemaphoreHandle_t mutex, completion;
 static bool selected, locked;
 static SpiDev owner;
 static uint8_t transactionStatus;
-static uint8_t tx[256], rx[256];
+static uint8_t tx[512], rx[512]; /**< Пустые байты при чтении и приём встречных байтов при записи по SPI. */
 static volatile bool dmaPending;
 static volatile uint8_t dmaStatus;
 
@@ -125,17 +125,14 @@ static uint8_t transferBlocks(const uint8_t *source, uint8_t *destination, size_
 
     while (count) {
         const uint16_t length = count > sizeof(tx) ? sizeof(tx) : (uint16_t)count;
-        if (source) memcpy(tx, source, length);
-        else memset(tx, 0xff, length);
-
-        uint8_t status = transfer(tx, rx, length);
+        /* Для встречного направления SPI нужен служебный буфер DMA. */
+        if (!source) memset(tx, 0xff, length);
+        uint8_t status = transfer(source ? (uint8_t *)source : tx,
+                                  destination ? destination : rx, length);
         if (status != SPIBUS_OK) return status;
 
         if (source) source += length;
-        if (destination) {
-            memcpy(destination, rx, length);
-            destination += length;
-        }
+        if (destination) destination += length;
         count -= length;
     }
     return SPIBUS_OK;

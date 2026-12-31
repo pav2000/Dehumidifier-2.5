@@ -79,7 +79,7 @@ UART_HandleTypeDef huart1;
 osThreadId_t ReadSensorHandle;
 const osThreadAttr_t ReadSensor_attributes = {
   .name = "ReadSensor",
-  .stack_size = 150 * 4,
+  .stack_size = 174 * 4,
   .priority = (osPriority_t) osPriorityNormal,
 };
 /* Definitions for UpdateTFT */
@@ -98,7 +98,7 @@ const osThreadAttr_t UpdateTFT_attributes = {
 osThreadId_t WebTaskHandle;
 const osThreadAttr_t WebTask_attributes = {
   .name = "WebTask",
-  .stack_size = 320 * 4,
+  .stack_size = 352 * 4,
   .priority = (osPriority_t) osPriorityNormal1,
 };
 /* USER CODE BEGIN PV */
@@ -134,13 +134,27 @@ void vWebTask(void *argument);
 
 /* Private user code ---------------------------------------------------------*/
 /* USER CODE BEGIN 0 */
-static volatile uint32_t idleCycles;
-static uint32_t idleStartedAt;
-static bool previousTaskIdle;
+static volatile uint32_t idleCycles; /**< Накопленное время исполнения Idle, такты. */
+static volatile uint32_t idleStartedAt; /**< Начало простоя с поправкой на прерывания, такты. */
+static volatile bool previousTaskIdle; /**< Текущий интервал принадлежит задаче Idle. */
 
+/**
+ * @brief Переносит начало простоя на длительность прерывания.
+ * @param start Метка DWT при входе в обработчик.
+ */
+void AppCpu_IrqEnd(uint32_t start)
+{
+  /* Вложенное прерывание уже входит во время внешнего обработчика.
+     При вытеснении рабочей задачи интервал и так учитывается как занятый. */
+  if (previousTaskIdle && (SCB->ICSR & SCB_ICSR_RETTOBASE_Msk))
+  {
+    idleStartedAt += DWT->CYCCNT - start;
+  }
+}
+
+/** @brief Завершает текущий интервал при переключении задачи FreeRTOS. */
 void AppCpu_OnTaskSwitch(void)
 {
-  /* Прерывания внутри интервала Idle входят в его длительность. */
   uint32_t now = DWT_Cycles();
   if (previousTaskIdle) { idleCycles += now - idleStartedAt; }
   previousTaskIdle = xTaskGetCurrentTaskHandle() == xTaskGetIdleTaskHandle();
@@ -1069,6 +1083,11 @@ void vUpdateTFT(void *argument)
       ReadCpuCounters(&total, &idle);
       windowTotalCycles = total - previousTotalCycles;
       windowIdleCycles = idle - previousIdleCycles;
+      if (windowTotalCycles && windowIdleCycles <= windowTotalCycles)
+      {
+        appCpuPermille = (uint16_t)(((uint64_t)(windowTotalCycles - windowIdleCycles) * 1000U
+                                     + windowTotalCycles / 2U) / windowTotalCycles);
+      }
       previousTotalCycles = total;
       previousIdleCycles = idle;
       cpuSampleTick = curTick;
@@ -1173,8 +1192,8 @@ void vWebTask(void *argument)
     }
     if (!rtcPending && !Network_InitialAddressPending()) { break; }
     Network_CheckLink();
-    Network_WebServerPoll();
-    osDelay(5);
+    /* При передаче файла опрашиваем SENDOK на каждом такте RTOS. */
+    osDelay(Network_WebServerPoll() ? 1U : 5U);
   }
 
   AppDiagCode ntpCode;
@@ -1201,8 +1220,8 @@ void vWebTask(void *argument)
       static AppDiagObservation clockDiag;
       AppDiag_Observe(&clockDiag, APP_DIAG_EVENT_RTC_READ, PublishClockStatus(), 0);
     }
-    Network_WebServerPoll();
-    osDelay(5);
+    /* При передаче файла опрашиваем SENDOK на каждом такте RTOS. */
+    osDelay(Network_WebServerPoll() ? 1U : 5U);
   }
   /* USER CODE END vWebTask */
 }

@@ -24,8 +24,8 @@
 #include "str_utils.h"
 #include "../Lib/w5500/socket.h"
 
-#define NTP_SOCK       1
-#define DNS_SOCK       2
+#define NTP_SOCK       5
+#define DNS_SOCK       6
 #define NTP_LOCAL_PORT 8888
 
 static uint8_t s_dnsServer[4]; /**< IPv4-адрес DNS-сервера для NTP. */

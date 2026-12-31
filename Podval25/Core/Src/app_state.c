@@ -35,6 +35,7 @@ const char *AppModeNames[APP_NUM_SETTING] =
 }; /**< Названия режимов по индексам TYPE_MODE. */
 
 type_setting_eeprom setting; /**< Текущие настройки устройства. */
+volatile uint16_t appCpuPermille; /**< Загрузка ядра с учётом прерываний, 0…1000. */
 type_sensors        sensors; /**< Показания датчиков и состояние исполнительных устройств. */
 static AppHistoryPoint s_history[APP_CHART_POINT]; /**< Кольцевой буфер точек истории. */
 static StaticSemaphore_t s_historyMutexStorage; /**< Память мьютекса истории. */

@@ -36,8 +36,9 @@ void Network_Init(void)
 
 /**
  * @brief Обслуживает сетевые службы и веб-сервер.
+ * @return true, если есть активная HTTP-передача файла.
  */
-void Network_WebServerPoll(void)
+bool Network_WebServerPoll(void)
 {
     static uint32_t lastTick;
     uint32_t now = HAL_GetTick();
@@ -45,9 +46,10 @@ void Network_WebServerPoll(void)
     s_uptimeSeconds += seconds;
     lastTick += seconds * 1000U;
     WebInstall_Poll(now);
-    if (Persistence_Poll(now, s_uptimeSeconds)) { return; }
+    if (Persistence_Poll(now, s_uptimeSeconds)) return false;
 
-    if (!Network_EthernetReady()) return;
-    Http_Poll(s_uptimeSeconds);
+    if (!Network_EthernetReady()) return false;
+    bool fileActive = Http_Poll(s_uptimeSeconds);
     Network_PollDhcp(HAL_GetTick());
+    return fileActive;
 }

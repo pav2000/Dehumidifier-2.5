@@ -96,11 +96,11 @@ void NMI_Handler(void)
 void RTC_IRQHandler(void)
 {
   /* USER CODE BEGIN RTC_IRQn 0 */
-
+  uint32_t start = DWT->CYCCNT;
   /* USER CODE END RTC_IRQn 0 */
   HAL_RTCEx_RTCIRQHandler(&hrtc);
   /* USER CODE BEGIN RTC_IRQn 1 */
-
+  AppCpu_IrqEnd(start);
   /* USER CODE END RTC_IRQn 1 */
 }
 
@@ -110,11 +110,11 @@ void RTC_IRQHandler(void)
 void DMA1_Channel2_IRQHandler(void)
 {
   /* USER CODE BEGIN DMA1_Channel2_IRQn 0 */
-
+  uint32_t start = DWT->CYCCNT;
   /* USER CODE END DMA1_Channel2_IRQn 0 */
   HAL_DMA_IRQHandler(&hdma_spi1_rx);
   /* USER CODE BEGIN DMA1_Channel2_IRQn 1 */
-
+  AppCpu_IrqEnd(start);
   /* USER CODE END DMA1_Channel2_IRQn 1 */
 }
 
@@ -124,11 +124,11 @@ void DMA1_Channel2_IRQHandler(void)
 void DMA1_Channel3_IRQHandler(void)
 {
   /* USER CODE BEGIN DMA1_Channel3_IRQn 0 */
-
+  uint32_t start = DWT->CYCCNT;
   /* USER CODE END DMA1_Channel3_IRQn 0 */
   HAL_DMA_IRQHandler(&hdma_spi1_tx);
   /* USER CODE BEGIN DMA1_Channel3_IRQn 1 */
-
+  AppCpu_IrqEnd(start);
   /* USER CODE END DMA1_Channel3_IRQn 1 */
 }
 
@@ -138,11 +138,11 @@ void DMA1_Channel3_IRQHandler(void)
 void TIM1_UP_IRQHandler(void)
 {
   /* USER CODE BEGIN TIM1_UP_IRQn 0 */
-
+  uint32_t start = DWT->CYCCNT;
   /* USER CODE END TIM1_UP_IRQn 0 */
   HAL_TIM_IRQHandler(&htim1);
   /* USER CODE BEGIN TIM1_UP_IRQn 1 */
-
+  AppCpu_IrqEnd(start);
   /* USER CODE END TIM1_UP_IRQn 1 */
 }
 
@@ -152,11 +152,11 @@ void TIM1_UP_IRQHandler(void)
 void SPI1_IRQHandler(void)
 {
   /* USER CODE BEGIN SPI1_IRQn 0 */
-
+  uint32_t start = DWT->CYCCNT;
   /* USER CODE END SPI1_IRQn 0 */
   HAL_SPI_IRQHandler(&hspi1);
   /* USER CODE BEGIN SPI1_IRQn 1 */
-
+  AppCpu_IrqEnd(start);
   /* USER CODE END SPI1_IRQn 1 */
 }
 
@@ -166,8 +166,10 @@ extern void xPortSysTickHandler(void);
 
 void SysTick_Handler(void)
 {
+  uint32_t start = DWT->CYCCNT;
   (void)SysTick->CTRL;
   xPortSysTickHandler();
+  AppCpu_IrqEnd(start);
 }
 
 /* USER CODE END 1 */

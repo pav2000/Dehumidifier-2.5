@@ -335,6 +335,23 @@ void Http_ApiDispatch(uint8_t sock, const HttpRequest *request, uint32_t uptimeS
     if (!request->post && !strcmp(path, "/api/diag")) Http_DiagRead(sock);
     else if (request->post && !strcmp(path, "/api/diag/clear")) Http_DiagClear(sock, request);
     else if (WebInstall_Active()) Http_Text(sock, "503 Service Unavailable", "Идёт установка.");
+    else if (!request->post && !strcmp(path, "/api/diag/acs")) {
+        static AcsDiagnostic a;
+        Control_ReadAcsDiagnostic(&a);
+        Http_JsonHeader(sock);
+        snprintf_(httpWorkspace.text, sizeof(httpWorkspace.text),
+            "{\"seq\":%u,\"ageMs\":%u,\"rateHz\":8000,\"cutoffHz\":300,\"valid\":%u,"
+            "\"zero10\":%u,\"rms\":%u,\"noise\":%u,\"ready\":%u,\"spikes\":%u,\"rejected\":%u,\"gaps\":%u,"
+            "\"fan\":%u,\"auto\":%u,\"before10\":%u,\"cpuPermille\":%u}",
+            (unsigned)a.seq, (unsigned)(HAL_GetTick()-a.tick), a.valid, a.zero10,
+            a.rms, a.noise, a.ready, a.spikes, (unsigned)a.rejected, (unsigned)a.gaps,
+            a.fan, a.automatic, a.before10, appCpuPermille);
+        Http_Print(sock, httpWorkspace.text);
+    }
+    else if (!request->post && !strcmp(path, "/api/diag/file-transfer")) {
+        Http_JsonHeader(sock);
+        Http_FileTimingReport(sock);
+    }
     else if (!request->post && !strcmp(path, "/api/status")) Http_ApiStatus(sock, uptimeSeconds);
     else if (!request->post && !strcmp(path, "/api/history")) Http_ApiHistory(sock);
     else if (!strcmp(path, "/api/settings")) Http_ApiSettings(sock, request);

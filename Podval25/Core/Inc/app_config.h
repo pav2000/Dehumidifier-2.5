@@ -28,7 +28,7 @@ extern "C" {
 #define APP_DEBUG /**< Вывод отладочной информации. */
 /* APP_DEMO ускоряет циклы; APP_USE_HEAT разрешает нагреватель. */
 
-#define APP_VERSION    67 /**< Версия прошивки. */
+#define APP_VERSION    69 /**< Версия прошивки. */
 
 #define APP_GETBIT(b, f)   ((b) & (1U << (f)) ? true : false) /**< Чтение бита. */
 #define APP_SETBIT1(b, f)  ((b) |= (1U << (f))) /**< Установка бита. */
@@ -48,7 +48,7 @@ extern "C" {
 #define fBEEP      5 /**< Разрешение зуммера. */
 #define fTEST      6 /**< Ежедневная проверка двигателя. */
 #define fFULL_WEB  7 /**< Показ настроек на странице. */
-#define fAUTO      8 /**< Автокалибровка датчика тока. */
+#define fAUTO      8 /**< Динамический ноль и измерение RMS через ADC2. */
 #define fTFT_RST   9 /**< Ежедневный сброс дисплея. */
 
 #define APP_dH_OFF          20 /**< Гистерезис влажности, 0,01 г/м³. */
@@ -223,6 +223,7 @@ void AppState_CopySettings(type_setting_eeprom *config);
 void AppState_SetNetworkStatus(bool linkUp, bool rtcReadable, bool clockValid, uint8_t hour, uint8_t minute);
 
 extern type_setting_eeprom setting; /**< Текущие настройки устройства. */
+extern volatile uint16_t appCpuPermille; /**< Загрузка ядра в тысячных долях за интервал TFT. */
 extern type_sensors        sensors; /**< Показания датчиков и состояние исполнительных устройств. */
 extern uint8_t  appNetworkFlags; /**< Флаги состояния сетевых служб. */
 

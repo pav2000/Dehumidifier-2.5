@@ -32,6 +32,7 @@ typedef struct
 /** Разобранный HTTP-запрос. */
 typedef struct {
     char *path; /**< Путь HTTP-запроса. */
+    char ifNoneMatch[32]; /**< Одиночный ETag из запроса или маска *. */
     bool post; /**< Признак метода POST. */
     bool hasLength; /**< Признак заголовка длины тела. */
     bool hasInstallHeader; /**< Признак заголовка установки. */
@@ -49,10 +50,16 @@ extern HttpWorkspace httpWorkspace; /**< Общий буфер HTTP-запрос
  */
 void Http_Init(void);
 /**
- * @brief Обслуживает HTTP-сокет и входящие запросы.
+ * @brief Обслуживает два HTTP-сокета и продвигает отдачу файлов.
  * @param uptimeSeconds Время работы устройства, с.
+ * @return true, если есть активная передача файла.
  */
-void Http_Poll(uint32_t uptimeSeconds);
+bool Http_Poll(uint32_t uptimeSeconds);
+/**
+ * @brief Отправляет JSON с замерами последней передачи файла после заголовков ответа.
+ * @param sock Номер сокета W5500.
+ */
+void Http_FileTimingReport(uint8_t sock);
 /**
  * @brief Предоставляет буфер загрузки файлов.
  * @return Указатель на рабочий буфер.

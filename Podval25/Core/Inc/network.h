@@ -56,8 +56,9 @@ void Network_GetLocalGateway(uint8_t gateway[4]);
 
 /**
  * @brief Обслуживает сетевые службы и веб-сервер.
+ * @return true, если есть активная передача файла.
  */
-void Network_WebServerPoll(void);
+bool Network_WebServerPoll(void);
 
 /**
  * @brief Запрашивает и устанавливает сетевое время.

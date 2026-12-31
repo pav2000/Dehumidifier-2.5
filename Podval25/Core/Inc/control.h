@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 #include "app_config.h"
+#include "acs758.h"
 
 #ifdef __cplusplus
 extern "C" {

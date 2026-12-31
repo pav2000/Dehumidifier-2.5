@@ -20,7 +20,8 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-#define HTTP_SOCK 0
+#define HTTP_SOCK 0 /**< Первый аппаратный сокет HTTP. */
+#define HTTP_SOCK_SECONDARY 1 /**< Второй аппаратный сокет HTTP. */
 #define HTTP_PORT 80
 
 /**

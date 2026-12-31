@@ -38,7 +38,7 @@ static bool s_resetPending; /**< Признак ожидающего запро�
 static volatile bool s_rebootRequested; /**< Признак запроса перезагрузки после сохранения. */
 static volatile uint8_t s_settingsCommandsPending; /**< Число ожидающих команд изменения настроек. */
 /** Фазы проверки двигателя. */
-static enum { MOTOR_TEST_IDLE, /**< Проверка не активна. */ MOTOR_TEST_STOPPING, /**< Ожидание остановки двигателя. */ MOTOR_TEST_STARTING, /**< Ожидание запуска двигателя. */ MOTOR_TEST_FINISHING /**< Завершение проверки двигателя. */ } s_motorTestPhase; /**< Текущая фаза проверки двигателя. */
+static enum { MOTOR_TEST_IDLE, /**< Проверка не активна. */ MOTOR_TEST_STARTING, /**< Ожидание запуска двигателя. */ MOTOR_TEST_FINISHING /**< Завершение проверки двигателя. */ } s_motorTestPhase; /**< Текущая фаза проверки двигателя. */
 static bool s_motorWasOn; /**< Состояние вентилятора до проверки. */
 static uint32_t s_motorTestPhaseTick; /**< Метка начала фазы проверки, мс. */
 enum { FAN_SERVICE_DURATION_MS = 4000U };
@@ -52,7 +52,9 @@ static void RunCurrentCalibration(void);
  * @brief Пересчитывает усреднённые показания обоих датчиков.
  */
 static void RecalculateAverages(void);
-static bool s_adcCalibrated;
+static bool s_adcCalibrated; /**< Результат калибровки ADC1. */
+static uint32_t s_fanStartTick; /**< Время включения реле для выдержки перед проверкой, мс. */
+static bool s_rmsStarted; /**< Успешный запуск ADC2. */
 static volatile bool s_startupCurrentPending;
 /**
  * @brief Учитывает время работы блока и исполнительных устройств.
@@ -348,6 +350,7 @@ void Control_Init(void)
 
     HAL_StatusTypeDef adcStatus = HAL_ADCEx_Calibration_Start(&hadc1);
     s_adcCalibrated = adcStatus == HAL_OK;
+    s_rmsStarted = AcsStart();
     sensors.currentValid = false;
     sensors.autoOffsetValid = false;
     if (!s_adcCalibrated)
@@ -395,7 +398,9 @@ void Control_FanOn(void)
     bool changed = !FLAG_FAN_CHECK;
     HAL_GPIO_WritePin(RELAY1_FAN_GUESS_GPIO_Port, RELAY1_FAN_GUESS_Pin, GPIO_PIN_SET);
     FLAG_FAN_ON;
+    if (changed) s_fanStartTick = HAL_GetTick();
     AppHistory_MarkFanRun();
+    if (changed) { AcsRelayChanged(); sensors.currentValid = false; }
     if (changed) AppDiag_Write(APP_DIAG_EVENT_FAN_COMMAND, APP_DIAG_OK, 1);
     __set_PRIMASK(irqState);
 }
@@ -412,6 +417,7 @@ void Control_FanOff(void)
     if (changed) { AppHistory_MarkFanRun(); }
     HAL_GPIO_WritePin(RELAY1_FAN_GUESS_GPIO_Port, RELAY1_FAN_GUESS_Pin, GPIO_PIN_RESET);
     FLAG_FAN_OFF;
+    if (changed) { AcsRelayChanged(); sensors.currentValid = false; }
     if (changed) AppDiag_Write(APP_DIAG_EVENT_FAN_COMMAND, APP_DIAG_OK, 0);
     __set_PRIMASK(irqState);
 }
@@ -681,6 +687,14 @@ bool Control_TestCurrentSensor(bool retryAllowed)
 
     AppSelfTest_Update(APP_SELFTEST_CURRENT, APP_SELFTEST_RUNNING, APP_DIAG_OK);
     AppDiagCode code = CalibrateValidatedCurrentOffset();
+    if (code == APP_DIAG_OK && APP_GETBIT(setting.flag, fAUTO))
+    {
+        AcsDiagnostic a;
+        AcsPublish();
+        Control_ReadAcsDiagnostic(&a);
+        if (!s_rmsStarted) code = APP_DIAG_ADC_HW_CALIBRATION;
+        else if (!a.valid) code = APP_DIAG_INIT_FAIL;
+    }
     if (retryAllowed && code != APP_DIAG_OK && code != APP_DIAG_ADC_HW_CALIBRATION)
     {
         return false;
@@ -718,8 +732,22 @@ bool Control_MeasureCurrentMA(uint16_t offset, uint16_t *current)
  */
 void Control_UpdateCurrent(void)
 {
-    sensors.currentValid = (!APP_GETBIT(setting.flag, fAUTO) || sensors.autoOffsetValid) &&
-        Control_MeasureCurrentMA(sensors.offsetACS758, &sensors.CurrentACS758);
+    AcsPublish();
+    if (APP_GETBIT(setting.flag, fAUTO))
+    {
+        AcsDiagnostic a;
+        Control_ReadAcsDiagnostic(&a);
+        sensors.currentValid = s_rmsStarted && a.valid;
+        if (sensors.currentValid)
+        {
+            sensors.offsetACS758 = sensors.autoACS758 = a.zero10;
+            sensors.autoOffsetValid = true;
+            sensors.CurrentACS758 = a.rms;
+        }
+        return;
+    }
+    /* Ручное смещение сохраняет прежний способ измерения через ADC1. */
+    sensors.currentValid = Control_MeasureCurrentMA(sensors.offsetACS758, &sensors.CurrentACS758);
 }
 
 /**
@@ -872,7 +900,8 @@ static void LogDht(AppDiagObservation *observation, AppDiagEvent event, uint8_t 
  */
 static bool MeasureDht(bool retry)
 {
-    if (FLAG_FAN_CHECK && s_motorTestPhase == MOTOR_TEST_IDLE)
+    if (FLAG_FAN_CHECK && s_motorTestPhase == MOTOR_TEST_IDLE &&
+        HAL_GetTick() - s_fanStartTick >= 5000U)
     {
         EvaluateFanCurrent();
     }
@@ -928,7 +957,8 @@ bool Control_TestSensors(bool retry)
 
 bool Control_HasFault(void)
 {
-    return !s_adcCalibrated || s_dhtFailedPolls >= DHT_FAN_STOP_FAILURES || !FLAG_TEST_CHECK;
+    return !s_adcCalibrated || (APP_GETBIT(setting.flag, fAUTO) && !s_rmsStarted) ||
+           s_dhtFailedPolls >= DHT_FAN_STOP_FAILURES || !FLAG_TEST_CHECK;
 }
 
 bool Control_MotorTestActive(void)
@@ -953,12 +983,11 @@ static void StartFanServiceTest(void)
         s_fanServiceStatus = FAN_SERVICE_CANCELLED;
         return;
     }
-    if (!s_adcCalibrated) { s_fanServiceStatus = FAN_SERVICE_NO_CURRENT; return; }
+    if (!(APP_GETBIT(setting.flag, fAUTO) ? s_rmsStarted : s_adcCalibrated)) { s_fanServiceStatus = FAN_SERVICE_NO_CURRENT; return; }
 
     s_motorWasOn = FLAG_FAN_CHECK;
     if (!s_motorWasOn)
     {
-        if (APP_GETBIT(setting.flag, fAUTO)) { Control_UpdateCurrentOffset(); }
         Control_FanOn();
     }
     s_motorTestPhaseTick = HAL_GetTick();
@@ -1050,18 +1079,7 @@ void Control_StartMotorTest(void)
         return;
     }
     s_motorWasOn = FLAG_FAN_CHECK;
-    /* Для автокалибровки сначала нужен остановленный двигатель. */
-    if (APP_GETBIT(setting.flag, fAUTO) && s_motorWasOn)
-    {
-        Control_FanOff();
-        s_motorTestPhaseTick = HAL_GetTick();
-        s_motorTestPhase = MOTOR_TEST_STOPPING;
-        return;
-    }
-    if (APP_GETBIT(setting.flag, fAUTO))
-    {
-        Control_UpdateCurrentOffset();
-    }
+    /* Динамический ноль позволяет проверять работающий двигатель без остановки. */
     if (s_motorWasOn) { MeasureMotorTestCurrent(); }
     else { StartMotorForTest(); }
 }
@@ -1078,12 +1096,7 @@ bool Control_PollMotorTest(void)
 
     /* Вычитание беззнаковых меток учитывает переполнение таймера. */
     uint32_t elapsed = HAL_GetTick() - s_motorTestPhaseTick;
-    if (s_motorTestPhase == MOTOR_TEST_STOPPING && elapsed >= 5000U)
-    {
-        Control_UpdateCurrentOffset();
-        StartMotorForTest();
-    }
-    else if (s_motorTestPhase == MOTOR_TEST_STARTING && elapsed >= 5000U)
+    if (s_motorTestPhase == MOTOR_TEST_STARTING && elapsed >= 5000U)
     {
         MeasureMotorTestCurrent();
         s_motorTestPhaseTick = HAL_GetTick();

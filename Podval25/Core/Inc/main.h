@@ -55,6 +55,11 @@ void HAL_TIM_MspPostInit(TIM_HandleTypeDef *htim);
 void Error_Handler(void);
 
 /* USER CODE BEGIN EFP */
+/**
+ * @brief Исключает из простоя время внешнего обработчика вместе с вложенными.
+ * @param start Счётчик тактов ядра в начале обработчика.
+ */
+void AppCpu_IrqEnd(uint32_t start);
 
 /* USER CODE END EFP */
 
