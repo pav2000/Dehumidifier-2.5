@@ -281,6 +281,7 @@ function drawHistory() {
   showHistorySummary();
   showFanEvents();
   showDryingEstimates();
+  drawHistoryAnalysis(colors);
 
 }
 
@@ -319,9 +320,146 @@ for (const id of ['temperature', 'humidity']) {
     selectHistorySample((selectedHistoryIndex ?? visibleHistory().length) + (event.key === 'ArrowLeft' ? -1 : 1));
   });
 }
+let analysisRange = null;
+let analysisDragStart = null;
+
+function drawHistoryAnalysis(colors) {
+  if (byId('history').hidden) return;
+  const points = visibleHistory();
+  const surface = canvasSurface('humidity-gap');
+  if (!surface) return;
+  const {ctx, left, right, height} = surface;
+  const top = 14, bottom = height - 23;
+  const step = history?.stepSeconds ?? 0;
+  const x = index => left + (right - left) * index / points.length;
+  const last = Math.max(0, points.length - 1);
+  let [start, end] = analysisRange ?? [0, last];
+  start = Math.min(start, last);
+  end = Math.min(end, last);
+  byId('history-from').max = byId('history-to').max = last;
+  byId('history-from').value = start;
+  byId('history-to').value = end;
+  const slice = points.slice(start, end + 1);
+  const known = slice.filter(point => eventState(point, 'fan') !== null);
+  const readings = slice.filter(point => point[5] & 1);
+  const first = readings[0], final = readings.at(-1);
+  write('history-selection-title', points.length
+    ? 'Сводка · ' + ageLabel((last - start) * step) + ' … ' + ageLabel((last - end) * step)
+    : 'Сводка по интервалу');
+  write('history-range-humidity', first
+    ? [first[2], final[2]].map(value => number.format(value / 100)).join(' → ') + ' г/м³' : '—');
+  write('history-range-change', first && readings.length > 1 ? fixed(final[2] - first[2], 'г/м³') : '—');
+  write('history-range-fan', known.length
+    ? known.filter(point => point[4]).length + ' из ' + known.length + ' известных' : '—');
+  byId('history-range-export').disabled = !slice.some(point => point[5] & 4);
+  if (!points.length) return;
+  const gaps = points.map(point => (point[5] & 3) === 3 ? (point[2] - point[3]) / 100 : null);
+  const values = gaps.filter(value => value !== null);
+  const mode = latestStatus?.mode;
+  const threshold = mode >= 3 && saved?.thresholds?.[mode] ? saved.thresholds[mode][1] / 100 : null;
+  const min = Math.min(-.2, ...values), max = Math.max(.2, threshold ?? 0, ...values);
+  const y = value => bottom - (value - min) * (bottom - top) / (max - min);
+  if (analysisRange) {
+    ctx.fillStyle = colors.getPropertyValue('--chart-grid');
+    ctx.globalAlpha = .5;
+    ctx.fillRect(x(start), top, x(end + 1) - x(start), bottom - top);
+    ctx.globalAlpha = 1;
+  }
+  ctx.fillStyle = colors.getPropertyValue('--fan-band');
+  points.forEach((point, i) => {
+    if (eventState(point, 'fan') === true) ctx.fillRect(x(i), top, x(i + 1) - x(i), bottom - top);
+  });
+  const horizontal = (value, color, dash = []) => {
+    ctx.strokeStyle = ctx.fillStyle = color;
+    ctx.setLineDash(dash);
+    ctx.beginPath();
+    ctx.moveTo(left, y(value));
+    ctx.lineTo(right, y(value));
+    ctx.stroke();
+    ctx.fillText(number.format(value), left - 6, y(value) + 4);
+    ctx.setLineDash([]);
+  };
+  ctx.font = '12px system-ui';
+  ctx.textAlign = 'right';
+  horizontal(0, colors.getPropertyValue('--muted'));
+  if (threshold !== null) horizontal(threshold, colors.getPropertyValue('--orange'), [5, 4]);
+  ctx.strokeStyle = colors.getPropertyValue('--blue');
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  gaps.forEach((gap, i) => {
+    if (gap === null) return;
+    if (i && gaps[i - 1] !== null) ctx.lineTo(x(i + 1), y(gap));
+    else ctx.moveTo(x(i + 1), y(gap));
+  });
+  ctx.stroke();
+  points.forEach((point, i) => {
+    if (i === 0 || gaps[i] === null) return;
+    const fan = eventState(point, 'fan'), prior = eventState(points[i - 1], 'fan');
+    if (fan === null || prior === null || fan === prior) return;
+    ctx.fillStyle = colors.getPropertyValue(fan ? '--blue' : '--orange');
+    ctx.beginPath();
+    ctx.arc(x(i + 1), y(gaps[i]), 4, 0, Math.PI * 2);
+    ctx.fill();
+  });
+  ctx.fillStyle = colors.getPropertyValue('--muted');
+  ctx.textAlign = 'center';
+  for (let tick = 0; tick <= 4; tick++) {
+    ctx.fillText(ageLabel(points.length * step * (4 - tick) / 4), x(points.length * tick / 4), height - 5);
+  }
+  if (!values.length) ctx.fillText('Нет достоверных пар замеров', (left + right) / 2, height / 2);
+}
+
+function analysisPointerIndex(event) {
+  const rect = event.currentTarget.getBoundingClientRect();
+  const count = visibleHistory().length;
+  return Math.max(0, Math.min(count - 1, Math.round((event.clientX - rect.left - 44) / (rect.width - 62) * count) - 1));
+}
+const analysisChart = byId('humidity-gap');
+analysisChart.addEventListener('pointerdown', event => {
+  analysisDragStart = analysisPointerIndex(event);
+  analysisChart.setPointerCapture(event.pointerId);
+});
+analysisChart.addEventListener('pointermove', event => {
+  if (analysisDragStart === null) return;
+  const index = analysisPointerIndex(event);
+  if (index === analysisDragStart && !analysisRange) return;
+  analysisRange = [Math.min(index, analysisDragStart), Math.max(index, analysisDragStart)];
+  drawHistory();
+});
+analysisChart.addEventListener('pointerup', event => {
+  const index = analysisPointerIndex(event);
+  if (index === analysisDragStart && visibleHistory().length) {
+    selectHistorySample(index);
+    const points = visibleHistory();
+    const previous = index ? eventState(points[index - 1], 'fan') : null;
+    const current = eventState(points[index], 'fan');
+    const transition = previous !== null && current !== null && previous !== current
+      ? (current ? 'Включение · ' : 'Остановка · ') : '';
+    write('history-gap-sample', transition + byId('history-sample').textContent);
+  }
+  analysisDragStart = null;
+});
+analysisChart.addEventListener('pointercancel', () => { analysisDragStart = null; });
+for (const id of ['history-from', 'history-to']) {
+  byId(id).addEventListener('input', () => {
+    const start = Number(byId('history-from').value), end = Number(byId('history-to').value);
+    analysisRange = [Math.min(start, end), Math.max(start, end)];
+    drawHistory();
+  });
+}
+byId('history-reset-range').addEventListener('click', () => {
+  analysisRange = null;
+  write('history-gap-sample', '');
+  drawHistory();
+});
+byId('history-range-export').addEventListener('click', () => {
+  const points = visibleHistory();
+  const [start, end] = analysisRange ?? [0, points.length - 1];
+  exportHistory(points.slice(start, end + 1), history.points.length - points.length + start);
+});
 function visibleHistory() {
   const points = history?.points ?? [];
-  const hours = byId('history').hidden ? 0 : Number(byId('history-period').value);
+  const hours = byId('history').hidden ? 2 : Number(byId('history-period').value);
   return hours && history?.stepSeconds > 0
     ? points.slice(-Math.max(1, Math.floor(hours * 3600 / history.stepSeconds)))
     : points;
@@ -452,6 +590,8 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && fullscreenCharts.classList.contains('charts-expanded')) closeExpandedCharts();
 });
 byId('history-period').addEventListener('change', () => {
+  analysisRange = null;
+  write('history-gap-sample', '');
   selectedHistoryIndex = null;
   byId('history-sample').hidden = true;
   drawHistory();
@@ -477,10 +617,10 @@ function showHistorySummary() {
     : 'Нет достоверных данных о работе вентилятора');
 }
 
-byId('history-export').addEventListener('click', () => {
+function exportHistory(points, firstIndex) {
   const rows = ['Секунд до последнего замера;Подвал °C;Улица °C;Подвал г/м³;Улица г/м³;Вентилятор'];
-  history.points.forEach((point, index) => {
-    const seconds = (history.points.length - 1 - index) * history.stepSeconds;
+  points.forEach((point, index) => {
+    const seconds = (history.points.length - 1 - firstIndex - index) * history.stepSeconds;
     const readings = point.slice(0, 4).map((value, column) =>
       point[5] & (1 << (column % 2)) ? (value / 100).toFixed(2).replace('.', ',') : '');
     const state = eventState(point, 'fan');
@@ -492,7 +632,8 @@ byId('history-export').addEventListener('click', () => {
   link.download = 'dehumidifier-history.csv';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
+}
+byId('history-export').addEventListener('click', () => exportHistory(history.points, 0));
 function settingsMessage(message, error = false) {
   write('settings-message', message);
   byId('settings-message').classList.toggle('error', error);
@@ -743,7 +884,7 @@ function showTab() {
     if (id === tab) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
   });
-  if (tab === 'settings') loadSettings();
+  if (tab === 'settings' || (tab === 'history' && !saved)) loadSettings();
   byId(tab === 'history' ? 'history-mount' : 'overview-history').append(byId('history-content'));
   if (tab === 'home' || tab === 'history' || tab === 'events') drawHistory();
   if (tab === 'info') updateDiagnosticLog();

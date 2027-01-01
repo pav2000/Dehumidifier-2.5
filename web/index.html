@@ -178,7 +178,7 @@
     </section>
     <section id="history" hidden aria-labelledby="history-title">
       <h1 id="history-title">История</h1>
-      <label for="history-period">Период</label>
+      <div class="history-period-tools"><label for="history-period">Период</label>
       <select id="history-period">
         <option value="0">Вся доступная история</option>
         <option value="1">1 час</option>
@@ -186,7 +186,27 @@
         <option value="12">12 часов</option>
         <option value="24">24 часа</option>
       </select>
-      <button id="history-fullscreen" type="button" class="outline">Графики на весь экран</button>
+      <button id="history-fullscreen" type="button" class="outline">Графики на весь экран</button></div>
+      <article class="card history-analysis">
+        <h2>Разница абсолютной влажности, г/м³</h2>
+        <p class="note">Подвал минус улица. Положительное значение означает, что на улице суше.</p>
+        <div class="legend"><span>Разница</span><span>Текущий порог запуска</span><span class="fan-legend">Реле включено</span><span class="history-selection-legend">Выделенный интервал</span></div>
+        <canvas id="humidity-gap" tabindex="0" role="img" aria-label="Разница влажности и отметки включения и остановки"></canvas>
+        <p class="note">Проведите по графику, чтобы выделить интервал. Нажмите на отметку перехода для просмотра замера.</p>
+        <div class="history-selection">
+          <label>Начало <input id="history-from" type="range" min="0" value="0" aria-label="Начало интервала"></label>
+          <label>Конец <input id="history-to" type="range" min="0" value="0" aria-label="Конец интервала"></label>
+          <button type="button" class="outline" id="history-reset-range">Сбросить выделение</button>
+        </div>
+        <h3 id="history-selection-title">Сводка по интервалу</h3>
+        <div class="history-metrics">
+          <div>Влажность подвала<strong id="history-range-humidity">—</strong></div>
+          <div>Изменение<strong id="history-range-change">—</strong></div>
+          <div>Интервалы с включённым реле<strong id="history-range-fan">—</strong></div>
+        </div>
+        <p class="note" id="history-gap-sample"></p>
+        <button type="button" class="outline" id="history-range-export" disabled>Скачать интервал CSV</button>
+      </article>
       <div id="history-mount"></div>
       <details class="card history-summary">
         <summary>Оценка риска конденсации</summary>
