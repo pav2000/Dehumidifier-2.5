@@ -279,7 +279,6 @@ function drawHistory() {
   drawGraph('humidity', 2, colors);
   drawTrack('dry', colors);
   showHistorySummary();
-  showFanEvents();
   showDryingEstimates();
   drawHistoryAnalysis(colors);
 
@@ -465,33 +464,6 @@ function visibleHistory() {
     : points;
 }
 
-function showFanEvents() {
-  if (byId('events').hidden) return;
-  const points = history?.points ?? [];
-  const filter = byId('event-filter').value;
-  const entries = [];
-  let previous = null;
-  points.forEach((point, index) => {
-    const running = eventState(point, 'fan');
-    if (running !== null && previous !== null && running !== previous &&
-        (filter === 'all' || filter === (running ? 'on' : 'off'))) {
-      const row = document.createElement('li');
-      const age = ageLabel((points.length - 1 - index) * history.stepSeconds);
-      row.textContent = age + ' · ' + (running ? 'Вентилятор включился' : 'Вентилятор остановился');
-      entries.unshift(row);
-    }
-    previous = running;
-  });
-  byId('events-export').disabled = entries.length === 0;
-  const list = byId('fan-events');
-  if (entries.length) list.replaceChildren(...entries);
-  else {
-    const row = document.createElement('li');
-    row.textContent = 'В доступной истории нет подходящих событий.';
-    list.replaceChildren(row);
-  }
-}
-
 function showDryingEstimates() {
   if (byId('history').hidden) return;
   const points = visibleHistory();
@@ -527,15 +499,6 @@ function showDryingEstimates() {
 
 byId('airflow-rate').addEventListener('input', showDryingEstimates);
 byId('humidity-target').addEventListener('input', showDryingEstimates);
-byId('events-export').addEventListener('click', () => {
-  const events = [...byId('fan-events').children].map(row => row.textContent);
-  const url = URL.createObjectURL(new Blob([events.join('\r\n')], {type: 'text/plain;charset=utf-8'}));
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = 'dehumidifier-events.txt';
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-});
 function showVentilationTimer(status) {
   const available = Number.isFinite(status?.ventilationSeconds);
   byId('timer-controls').hidden = !available;
@@ -596,7 +559,6 @@ byId('history-period').addEventListener('change', () => {
   byId('history-sample').hidden = true;
   drawHistory();
 });
-byId('event-filter').addEventListener('change', showFanEvents);
 function showHistorySummary() {
   const count = history?.stepSeconds > 0 ? Math.floor(86400 / history.stepSeconds) : 0;
   const points = count ? history.points.slice(-count) : [];
@@ -820,7 +782,7 @@ function refresh(includeHistory = true) {
       showCondensation(null);
       byId('connection').classList.add('error');
     }
-    if (!includeHistory || ['home', 'history', 'events'].every(id => byId(id).hidden)) return;
+    if (!includeHistory || ['home', 'history'].every(id => byId(id).hidden)) return;
     try {
       history = await request('history');
       const interval = Math.round(history.stepSeconds / 60);
@@ -875,7 +837,7 @@ async function updateDiagnosticLog(action = 'refresh') {
 
 function showTab() {
   const requested = location.hash.slice(1);
-  const tabs = ['home', 'history', 'events', 'settings', 'info'];
+  const tabs = ['home', 'history', 'settings', 'info'];
   const tab = tabs.includes(requested) ? requested : 'home';
   closeDiagnosticHelp();
   tabs.forEach(id => {
@@ -886,7 +848,7 @@ function showTab() {
   });
   if (tab === 'settings' || (tab === 'history' && !saved)) loadSettings();
   byId(tab === 'history' ? 'history-mount' : 'overview-history').append(byId('history-content'));
-  if (tab === 'home' || tab === 'history' || tab === 'events') drawHistory();
+  if (tab === 'home' || tab === 'history') drawHistory();
   if (tab === 'info') updateDiagnosticLog();
   refresh();
 }
@@ -1025,7 +987,7 @@ byId('current-calibration').addEventListener('click', async () => {
   const statusId = 'current-calibration-status';
   if (button.disabled) return;
   button.disabled = true;
-  write(statusId, 'Калибровка ACS758…');
+  write(statusId, 'Проверка нуля ACS758…');
   try {
     await request(endpoint, {
       method: 'POST',
@@ -1038,18 +1000,18 @@ byId('current-calibration').addEventListener('click', async () => {
       const result = await request(endpoint).catch(() => null);
       if (!result || result.status === 1) continue;
       const messages = {
-        2: `Калибровка завершена. Нулевое смещение: ${number.format(result.offset / 10)} мВ.`,
-        3: 'Калибровка доступна при выключенном реле и после завершения самотеста.',
-        4: 'Для калибровки включите автоматическое смещение ACS758 в настройках.',
+        2: `Проверка завершена. Нулевое смещение: ${number.format(result.offset / 10)} мВ.`,
+        3: 'Проверка доступна при выключенном реле и после завершения самотеста.',
+        4: 'Для проверки включите автоматическое смещение ACS758 в настройках.',
         5: 'Не удалось получить достоверное нулевое смещение ACS758.'
       };
       write(statusId, messages[result.status] || 'Результат калибровки недоступен.');
       if (result.status === 2) refresh(false);
       return;
     }
-    write(statusId, 'Контроллер не подтвердил результат калибровки.');
+    write(statusId, 'Контроллер не подтвердил результат проверки.');
   } catch {
-    write(statusId, 'Не удалось запустить калибровку ACS758.');
+    write(statusId, 'Не удалось запустить проверку нуля ACS758.');
   } finally {
     button.disabled = false;
   }

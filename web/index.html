@@ -49,7 +49,7 @@
     <div class="shell topbar-inner">
       <a class="brand" href="#home"><i class="drop" aria-hidden="true"></i> Осушитель 2.5</a>
       <nav aria-label="Разделы">
-        <a href="#home" aria-current="page">Обзор</a><a href="#history">История</a><a href="#events">События</a>
+        <a href="#home" aria-current="page">Обзор</a><a href="#history">История</a>
         <a href="#settings">Настройки</a>
         <a href="#info">Диагностика</a>
       </nav>
@@ -225,18 +225,6 @@
         <input id="humidity-target" type="number" min="0.1" step="any" inputmode="decimal">
         <p id="drying-forecast" role="status"></p>
       </details>
-    </section>
-    <section id="events" hidden aria-labelledby="events-title">
-      <h1 id="events-title">События вентилятора по замерам</h1>
-      <label for="event-filter">Показывать</label>
-      <select id="event-filter">
-        <option value="all">Все переходы</option>
-        <option value="on">Включения</option>
-        <option value="off">Остановки</option>
-      </select>
-      <p class="note">Время указано относительно последнего замера.</p>
-      <ul id="fan-events"></ul>
-      <button id="events-export" type="button" class="outline" disabled>Скачать события</button>
     </section>
     <section id="settings" hidden aria-labelledby="settings-title">
       <h1 id="settings-title">Настройки</h1>
@@ -471,9 +459,27 @@
             <div><dt>Наработка блока</dt><dd id="runtime-unit">—</dd></div>
             <div><dt>Наработка вентилятора</dt><dd id="runtime-motor">—</dd></div>
             <div><dt>Наработка обогревателя</dt><dd id="runtime-heat">—</dd></div>
-            <div><dt>Восстановление при старте</dt><dd id="runtime-source">—</dd></div>
-            <div><dt>Почасовая копия (BKP)</dt><dd id="runtime-backup">—</dd></div>
-            <div><dt>Суточная копия (Flash)</dt><dd id="runtime-flash">—</dd></div>
+            <div class="diagnostic-row diagnostic-reading">
+              <dt>Восстановление при старте <button type="button" class="diagnostic-help-button"
+                aria-label="Подробнее о строке «Восстановление при старте»" aria-controls="runtime-source-help" aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="runtime-source-help" hidden><p>Источник, из которого восстановлены счётчики наработки блока, вентилятора и обогревателя при последнем запуске.</p><p><strong>Нет копии</strong> — действительной сохранённой наработки не было. <strong>Flash</strong> — восстановлена копия из внутренней памяти. <strong>BKP с учётом Flash</strong> — использованы резервные регистры и, если доступна, копия Flash. Для каждого счётчика контроллер учитывает большее из сохранённых значений.</p></div>
+              </dt>
+              <dd id="runtime-source">—</dd>
+            </div>
+            <div class="diagnostic-row diagnostic-reading">
+              <dt>Почасовая копия (BKP) <button type="button" class="diagnostic-help-button"
+                aria-label="Подробнее о строке «Почасовая копия (BKP)»" aria-controls="runtime-backup-help" aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="runtime-backup-help" hidden><p>BKP — резервные регистры микроконтроллера. Контроллер сохраняет туда наработку в целых часах примерно раз в час работы.</p><p><strong>Действительна</strong> — копию можно использовать при восстановлении. <strong>Нет действительной копии</strong> — пригодная запись не найдена или её контрольная сумма не совпала. Данные в BKP могут теряться при снятии резервного питания.</p></div>
+              </dt>
+              <dd id="runtime-backup">—</dd>
+            </div>
+            <div class="diagnostic-row diagnostic-reading">
+              <dt>Суточная копия (Flash) <button type="button" class="diagnostic-help-button"
+                aria-label="Подробнее о строке «Суточная копия (Flash)»" aria-controls="runtime-flash-help" aria-expanded="false">i</button>
+                <div class="diagnostic-help" id="runtime-flash-help" hidden><p>Наработка сохраняется во внутренней Flash примерно раз в 24 часа работы блока. Эта копия сохраняется без питания и используется при восстановлении вместе с BKP или отдельно.</p><p><strong>Действительна</strong> — запись пригодна для восстановления. <strong>Нет действительной записи</strong> — сохранённая копия отсутствует или непригодна. <strong>Ошибка записи</strong> — контроллер не смог записать последнее обновление.</p></div>
+              </dt>
+              <dd id="runtime-flash">—</dd>
+            </div>
           </dl>
         </article>
         <article class="card">
@@ -530,7 +536,7 @@
               <dd id="errors">—</dd>
             </div>
             <div><dt>Вентилятор</dt><dd id="fan-health">—</dd></div>
-            <div class="diagnostic-row">
+            <div class="diagnostic-row diagnostic-reading">
               <dt>Ток / смещение нуля <button type="button" class="diagnostic-help-button"
                     aria-label="Что означают ток и смещение нуля" aria-controls="current-help"
                     aria-expanded="false">i</button>
@@ -542,7 +548,10 @@
                 </div>
               </dt>
               <dd id="current">—</dd>
-              <dt>Ток двигателя за сеанс, мин. / средн. / макс.</dt><dd id="motor-current-summary">—</dd>
+              </div>
+            <div class="diagnostic-reading">
+              <dt>Ток двигателя за сеанс, мин. / средн. / макс.</dt>
+              <dd id="motor-current-summary">—</dd>
             </div>
           </dl>
         </article>
@@ -553,9 +562,10 @@
           <div class="maintenance-actions">
             <a class="outline" href="/dehumidifier-2.5-user-guide.pdf" download>Документация</a>
             <button type="button" class="outline" id="fan-test">Тест вентилятора</button>
-            <button type="button" class="outline" id="current-calibration">Калибровка ACS758</button>
+            <button type="button" class="outline" id="current-calibration" aria-describedby="acs-zero-note">Проверить ноль ACS758</button>
             <button type="button" class="outline" id="reboot">Перегрузка</button>
           </div>
+          <p class="note" id="acs-zero-note">Используйте после замены датчика или если при остановленном вентиляторе показания тока вызывают сомнения. Проверка доступна в режиме AUTO при выключенном реле и вне самотеста. Контроллер измерит и применит нулевое смещение. При обычной работе в AUTO ноль обновляется автоматически.</p>
           <p class="note" id="fan-test-status" role="status"></p>
           <p class="note" id="current-calibration-status" role="status"></p>
           <p class="note" id="reboot-status" role="status"></p>

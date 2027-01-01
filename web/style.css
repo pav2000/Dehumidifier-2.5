@@ -358,3 +358,14 @@ body.charts-modal-open { overflow: hidden; }
 .history-analysis .legend { flex-wrap: wrap; }
 .history-analysis .legend .fan-legend::before { background: var(--fan-band); outline: 1px solid var(--track-fan); }
 .history-analysis .legend .history-selection-legend::before { background: var(--chart-grid); }
+
+.facts > .diagnostic-reading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.diagnostic-reading > dt, .diagnostic-reading > dd { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 620px) {
+  .facts > .diagnostic-reading { grid-template-columns: minmax(0, 1fr); gap: 4px; }
+  .facts > .diagnostic-reading > dd { text-align: left; }
+}
+
