@@ -65,7 +65,7 @@
 
 static AppDiagObservation s_httpOpen, s_httpListen, s_httpTx, s_webRead; /**< Состояние регистрации открытия HTTP-сокета. Состояние регистрации прослушивания HTTP-сокета. Состояние регистрации передачи HTTP. Состояние регистрации чтения веб-файлов. */
 static int32_t s_responseError; /**< Код ошибки при отправке ответа. */
-static bool s_responseSent; /**< Признак отправки данных ответа. */
+
 
 /** Кеш контрольных сумм веб-файлов до следующей установки. */
 typedef struct {
@@ -79,6 +79,24 @@ static HttpFileTag s_fileTags[4]; /**< Кеш тегов, индекс вычи�
 static uint32_t s_idleSince[2]; /**< Момент обнаружения HTTP-соединения без данных, мс. */
 static bool s_idle[2]; /**< Признаки ожидания первого байта на сокетах 0 и 1. */
 static bool s_closing[2]; /**< Признаки завершения TCP на сокетах 0 и 1. */
+typedef struct {
+    void (*render)(uint8_t);
+    bool history;
+    bool waiting;
+    bool acknowledged;
+    bool more;
+    uint16_t cursor;
+    uint16_t queued;
+    uint16_t limit;
+    uint16_t capacity;
+    uint16_t lastRead;
+    uint32_t offset;
+    uint32_t skip;
+    uint32_t started;
+} HttpDynamicResponse;
+
+static HttpDynamicResponse s_dynamic[2];
+static unsigned s_historyReaders;
 
 /** Размер блока RX и бюджет поиска границы заголовков за один опрос. */
 enum {
@@ -109,6 +127,16 @@ typedef struct {
 } HttpHeaderReader;
 
 static HttpHeaderScan s_headerScan[2]; /**< Поиск границы заголовков на сокетах 0 и 1. */
+typedef enum { HTTP_BODY_NONE, HTTP_BODY_SETTINGS, HTTP_BODY_MANIFEST, HTTP_BODY_FILE } HttpBodyKind;
+typedef struct {
+    HttpBodyKind kind;
+    uint32_t remaining;
+    uint32_t started;
+    uint32_t progress;
+    uint16_t available;
+} HttpBodyState;
+
+static HttpBodyState s_body[2];
 static uint8_t s_headerBlock[HTTP_HEADER_BLOCK]; /**< Общий блок для просмотра и чтения RX. */
 
 /** Замеры последней попытки потоковой отдачи файла. */
@@ -158,6 +186,10 @@ _Alignas(4) HttpWorkspace httpWorkspace; /**< Общий буфер HTTP-зап�
  */
 void Http_Init(void)
 {
+    memset(s_body, 0, sizeof(s_body));
+    if (s_historyReaders) AppHistory_EndRead();
+    s_historyReaders = 0;
+    memset(s_dynamic, 0, sizeof(s_dynamic));
     s_httpOpen = (AppDiagObservation){0};
     s_httpListen = (AppDiagObservation){0};
     memset(s_fileTransfers, 0, sizeof(s_fileTransfers));
@@ -174,35 +206,50 @@ void Http_Init(void)
  */
 bool Http_Send(uint8_t sock, const void *data, uint16_t length)
 {
-    if (s_responseError) return false;
-    const uint8_t *bytes = data;
-    uint32_t last = HAL_GetTick();
-    while (length)
-    {
-        int32_t sent = send(sock, (uint8_t *)bytes, length);
-        if (sent == SOCK_BUSY)
-        {
-            if (HAL_GetTick() - last >= 5000U)
-            {
-                s_responseError = SOCKERR_TIMEOUT;
-                return false;
-            }
-            osDelay(1);
-            continue;
-        }
-        if (sent < 0)
-        {
-            s_responseError = sent;
-            return false;
-        }
-        s_responseSent = true;
-        bytes += sent;
-        length -= (uint16_t)sent;
-        last = HAL_GetTick();
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    if (s_responseError || tx->more) return false;
+    if (length <= tx->skip) {
+        tx->skip -= length;
+        return true;
     }
-    return true;
+
+    const uint8_t *bytes = (const uint8_t *)data + tx->skip;
+    length -= (uint16_t)tx->skip;
+    tx->skip = 0;
+    uint16_t room = tx->limit - tx->queued;
+    uint16_t count = length < room ? length : room;
+    if (count) {
+        uint32_t address = ((uint32_t)tx->cursor << 8) | (WIZCHIP_TXBUF_BLOCK(sock) << 3);
+        WIZCHIP_WRITE_BUF(address, (uint8_t *)bytes, count);
+        tx->cursor += count;
+        tx->queued += count;
+    }
+    tx->more = count != length;
+    return !tx->more;
 }
 
+void Http_Stream(uint8_t sock, void (*render)(uint8_t))
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    tx->render = render;
+    /* Ограничиваем порцию согласованным MSS для клиентов с малым окном TCP. */
+    uint16_t mss = getSn_MSSR(sock);
+    if (mss && mss < tx->limit) tx->limit = mss;
+    render(sock);
+}
+
+void Http_AbortStream(void)
+{
+    s_responseError = SOCKERR_BUFFER;
+}
+
+bool Http_PinHistory(uint8_t sock)
+{
+    if (!s_historyReaders && !AppHistory_BeginRead()) return false;
+    ++s_historyReaders;
+    s_dynamic[sock].history = true;
+    return true;
+}
 /**
  * @brief Передаёт строку клиенту.
  * @param sock Номер аппаратного сокета W5500.
@@ -432,52 +479,36 @@ void Http_Text(uint8_t sock, const char *status, const char *message)
 }
 
 /**
- * @brief Читает тело запроса с ограничением времени.
+ * @brief Читает полностью полученное тело запроса.
  * @param sock Номер аппаратного сокета W5500.
  * @param data Буфер для тела запроса.
  * @param count Число байтов для чтения.
  * @param started Монотонная метка времени, мс.
  * @return true при полном чтении.
  */
-bool Http_ReadBody(uint8_t sock, void *data, uint16_t count, uint32_t started)
+bool Http_ReadBody(uint8_t sock, void *data, uint16_t count)
 {
-    uint8_t *bytes = data;
-    uint32_t last = HAL_GetTick();
-    while (count) {
-        uint32_t now = HAL_GetTick();
-        if (!Http_Connected(sock) || now - last >= 5000U || now - started >= 115000U)
-            return false;
-
-        uint16_t available = getSn_RX_RSR(sock);
-        /* Ожидаем данные без блокирующего чтения, контролируя таймаут. */
-        if (!available) {
-            if (getSn_SR(sock) == SOCK_CLOSE_WAIT) return false;
-            osDelay(1);
-            continue;
-        }
-        int32_t got = recv(sock, bytes, available < count ? available : count);
-        if (got <= 0) return false;
-        bytes += got;
-        count -= (uint16_t)got;
-        last = HAL_GetTick();
-    }
-    return true;
+    return !count || (Http_Connected(sock) && getSn_RX_RSR(sock) >= count &&
+                      recv(sock, data, count) == count);
 }
-
 /**
  * @brief Отправляет страницу установки веб-файлов.
  * @param sock Номер аппаратного сокета W5500.
  */
-static void Http_InstallPage(uint8_t sock)
+typedef struct {
+    uint32_t capacity;
+    const char *status;
+} HttpInstallSnapshot;
+
+static HttpInstallSnapshot s_install[2];
+
+static void Http_RenderInstall(uint8_t sock)
 {
     Http_Print(sock, "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
                      "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nConnection: close\r\n\r\n");
     Http_Print(sock, WebInstall_PageHead);
-    uint32_t capacity = Sf_Capacity();
-    if (!capacity) Http_Print(sock, "<p>Внешняя Flash не обнаружена</p>");
-    else if (WebInstall_Active()) Http_Print(sock, "<p>Идёт установка</p>");
-    else if (WebInstall_Installed()) Http_Print(sock, "<p>Интерфейс установлен</p>");
-    else Http_Print(sock, "<p>Интерфейс не установлен</p>");
+    uint32_t capacity = s_install[sock].capacity;
+    Http_Print(sock, s_install[sock].status);
     Http_Print(sock, "<div id='drop'><b>Перетащите файлы сюда</b><span>или</span>"
                      "<input id='input' type='file' multiple hidden>"
                      "<button id='pick' type='button'>Выбрать файлы…</button></div><ul id='files'></ul>"
@@ -504,6 +535,16 @@ static void Http_InstallPage(uint8_t sock)
     Http_Print(sock, WebInstall_PageScript);
 }
 
+static void Http_InstallPage(uint8_t sock)
+{
+    HttpInstallSnapshot *snapshot = &s_install[sock];
+    snapshot->capacity = Sf_Capacity();
+    if (!snapshot->capacity) snapshot->status = "<p>Внешняя Flash не обнаружена</p>";
+    else if (WebInstall_Active()) snapshot->status = "<p>Идёт установка</p>";
+    else if (WebInstall_Installed()) snapshot->status = "<p>Интерфейс установлен</p>";
+    else snapshot->status = "<p>Интерфейс не установлен</p>";
+    Http_Stream(sock, Http_RenderInstall);
+}
 /**
  * @brief Проверяет наличие файлов, открытых для отдачи клиентам.
  * @return true, если занят хотя бы один HTTP-сокет.
@@ -527,12 +568,13 @@ static void Http_InstallStart(uint8_t sock, const HttpRequest *request)
         Http_Text(sock, "400 Bad Request", "Недопустимый список файлов.");
     } else if (!Sf_Capacity()) {
         Http_Text(sock, "503 Service Unavailable", "Внешняя Flash не обнаружена.");
-    } else if (Http_HasFileTransfers()) {
-        /* Начало установки стирает файлы, которые могут ещё передаваться. */
-        Http_Text(sock, "503 Service Unavailable", "Дождитесь окончания скачивания файлов.");
+    } else if (Http_HasFileTransfers() || s_dynamic[HTTP_SOCK].render ||
+               s_dynamic[HTTP_SOCK_SECONDARY].render) {
+        /* Перед установкой освобождаем файлы и рабочий буфер для манифеста. */
+        Http_Text(sock, "503 Service Unavailable", "Дождитесь завершения активных ответов.");
     } else if (WebInstall_Active()) {
         Http_Text(sock, "409 Conflict", "Уже идёт установка. При обрыве повторите попытку через минуту.");
-    } else if (!Http_ReadBody(sock, httpWorkspace.text, (uint16_t)request->length, HAL_GetTick())) {
+    } else if (!Http_ReadBody(sock, httpWorkspace.text, (uint16_t)request->length)) {
         AppDiag_Observe(&manifest, APP_DIAG_EVENT_INSTALL_REQUEST, APP_DIAG_INSTALL_ABORT, 0);
         Http_Text(sock, "408 Request Timeout", "Список файлов получен не полностью.");
     } else {
@@ -576,29 +618,9 @@ static void Http_InstallFile(uint8_t sock, const HttpRequest *request, const cha
         return;
     }
 
-    char *buffer = Http_UploadScratch();
-    uint32_t started = HAL_GetTick();
-    uint32_t remaining = request->length;
-    while (remaining) {
-        uint16_t count = remaining > HTTP_UPLOAD_CHUNK ? HTTP_UPLOAD_CHUNK : (uint16_t)remaining;
-        if (!Http_ReadBody(sock, buffer, count, started)) {
-            WebInstall_Abort();
-            Http_Text(sock, "408 Request Timeout", "Файл получен не полностью. Начните установку заново.");
-            return;
-        }
-        if (!WebInstall_Write(buffer, count)) {
-            Http_Text(sock, "500 Internal Server Error", "Ошибка записи во Flash.");
-            return;
-        }
-        remaining -= count;
-    }
-    if (WebInstall_EndFile(HAL_GetTick())) Http_Text(sock, "200 OK", "OK");
-    else {
-        WebInstall_Abort();
-        Http_Text(sock, "500 Internal Server Error", "Ошибка завершения записи файла.");
-    }
+    uint32_t now = HAL_GetTick();
+    s_body[sock] = (HttpBodyState){ HTTP_BODY_FILE, request->length, now, now, 0 };
 }
-
 /**
  * @brief Направляет запрос установки обработчику.
  * @param sock Номер аппаратного сокета W5500.
@@ -688,6 +710,88 @@ static void Http_EndResponse(uint8_t sock, bool sent, int32_t error)
     }
 }
 
+static void Http_EndDynamic(uint8_t sock, bool sent, int32_t error)
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    if (tx->history && --s_historyReaders == 0) AppHistory_EndRead();
+    *tx = (HttpDynamicResponse){0};
+    Http_EndResponse(sock, sent, error);
+}
+
+static void Http_StartDynamicBatch(uint8_t sock)
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    tx->waiting = true;
+    tx->acknowledged = false;
+    tx->lastRead = getSn_TX_RD(sock);
+    tx->started = HAL_GetTick();
+    setSn_TX_WR(sock, tx->cursor);
+    setSn_CR(sock, Sn_CR_SEND);
+}
+
+static void Http_FinishResponse(uint8_t sock)
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    if (s_responseError || !tx->queued || (tx->more && !tx->render)) {
+        int32_t error = s_responseError;
+        if (!error && tx->more) error = SOCKERR_BUFFER;
+        Http_EndDynamic(sock, false, error);
+        return;
+    }
+    Http_StartDynamicBatch(sock);
+}
+
+static void Http_PollResponse(uint8_t sock)
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    uint8_t flags = getSn_IR(sock);
+    uint32_t now = HAL_GetTick();
+    uint16_t read = getSn_TX_RD(sock);
+    if (read != tx->lastRead) {
+        tx->lastRead = read;
+        tx->started = now;
+    }
+    if ((flags & Sn_IR_TIMEOUT) || now - tx->started >= 10000U) {
+        Http_EndDynamic(sock, false, SOCKERR_TIMEOUT);
+        return;
+    }
+    if (!Http_Connected(sock)) {
+        Http_EndDynamic(sock, false, SOCKERR_SOCKSTATUS);
+        return;
+    }
+    if (!tx->acknowledged) {
+        if (!(flags & Sn_IR_SENDOK)) return;
+        setSn_IR(sock, Sn_IR_SENDOK);
+        if (read != tx->cursor) {
+            setSn_CR(sock, Sn_CR_SEND);
+            return;
+        }
+        tx->acknowledged = true;
+    }
+    if (getSn_TX_FSR(sock) != tx->capacity) return;
+    if (!tx->more) {
+        Http_EndDynamic(sock, true, 0);
+        return;
+    }
+
+    tx->offset += tx->queued;
+    /* Рендерер использует тот же снимок и пишет только следующую порцию. */
+    tx->skip = tx->offset;
+    tx->queued = 0;
+    tx->more = false;
+    s_responseError = 0;
+    tx->render(sock);
+    Http_FinishResponse(sock);
+}
+
+static void Http_PrepareResponse(uint8_t sock)
+{
+    HttpDynamicResponse *tx = &s_dynamic[sock];
+    tx->cursor = getSn_TX_WR(sock);
+    tx->limit = getSn_TX_FSR(sock);
+    tx->capacity = getSn_TxMAX(sock);
+    s_responseError = 0;
+}
 /**
  * @brief Записывает данные в текущую порцию TX и учитывает длительность SPI.
  * @param transfer Состояние передачи файла.
@@ -1030,6 +1134,19 @@ static void Http_HandleRequest(uint8_t sock, int16_t headerLength, uint32_t upti
 
     char *query = strchr(path, '?');
     if (query) *query = '\0';
+    if (request.post && request.hasLength && request.length > getSn_RX_RSR(sock)) {
+        HttpBodyKind kind = HTTP_BODY_NONE;
+        if (!strcmp(path, "/api/settings") && request.settingsContent &&
+            request.length < 512U && !WebInstall_Active()) kind = HTTP_BODY_SETTINGS;
+        if (!strcmp(path, "/install/start") && request.begin &&
+            request.length < WEB_INSTALL_MANIFEST_LIMIT && !WebInstall_Active())
+            kind = HTTP_BODY_MANIFEST;
+        if (kind != HTTP_BODY_NONE) {
+            uint32_t now = HAL_GetTick();
+            s_body[sock] = (HttpBodyState){ kind, request.length, now, now, getSn_RX_RSR(sock) };
+            return;
+        }
+    }
     if (!request.post && !strcmp(path, "/install")) Http_InstallPage(sock);
     else if (!strncmp(path, "/install/", 9)) Http_InstallRequest(sock, &request);
     else if (!strncmp(path, "/api/", 5)) {
@@ -1101,21 +1218,81 @@ static int16_t Http_PrepareSocket(uint8_t sock)
 static void Http_ServiceSocket(uint8_t sock, int16_t headerLength, uint32_t uptimeSeconds)
 {
     s_headerScan[sock] = (HttpHeaderScan){0};
-    s_responseError = 0;
-    s_responseSent = false;
+    Http_PrepareResponse(sock);
     Http_HandleRequest(sock, headerLength, uptimeSeconds);
-    if (!s_fileTransfers[sock].active) Http_EndResponse(sock, s_responseSent, s_responseError);
+    if (!s_fileTransfers[sock].active && !s_body[sock].kind)
+        Http_FinishResponse(sock);
+}
+static void Http_PumpBody(uint8_t sock, uint32_t uptimeSeconds)
+{
+    HttpBodyState *body = &s_body[sock];
+    uint32_t now = HAL_GetTick();
+    uint16_t available = getSn_RX_RSR(sock);
+    bool file = body->kind == HTTP_BODY_FILE;
+    bool connected = Http_Connected(sock);
+    if (!file && available > body->available) {
+        body->available = available;
+        body->progress = now;
+    }
+    Http_PrepareResponse(sock);
+
+    if (!connected || now - body->progress >= 5000U || now - body->started >= 115000U ||
+        (getSn_SR(sock) == SOCK_CLOSE_WAIT && available < body->remaining)) {
+        if (file) WebInstall_Abort();
+        if (connected) Http_Text(sock, "408 Request Timeout", "Тело запроса получено не полностью.");
+    } else if (file) {
+        uint16_t count = available;
+        if (count > HTTP_UPLOAD_CHUNK) count = HTTP_UPLOAD_CHUNK;
+        if (count > body->remaining) count = (uint16_t)body->remaining;
+        if (count) {
+            char *buffer = Http_UploadScratch();
+            if (recv(sock, (uint8_t *)buffer, count) != count || !WebInstall_Write(buffer, count)) {
+                WebInstall_Abort();
+                Http_Text(sock, "500 Internal Server Error", "Ошибка записи файла.");
+                goto finished;
+            }
+            body->remaining -= count;
+            body->progress = now;
+        }
+        if (body->remaining) return;
+        if (WebInstall_EndFile(now)) Http_Text(sock, "200 OK", "OK");
+        else {
+            WebInstall_Abort();
+            Http_Text(sock, "500 Internal Server Error", "Ошибка завершения записи файла.");
+        }
+    } else {
+        if (available < body->remaining) return;
+        HttpRequest request = { .post = true, .hasLength = true, .length = body->remaining };
+        if (body->kind == HTTP_BODY_MANIFEST) {
+            request.begin = true;
+            Http_InstallStart(sock, &request);
+        } else {
+            char path[] = "/api/settings";
+            request.path = path;
+            request.settingsContent = true;
+            Http_ApiDispatch(sock, &request, uptimeSeconds);
+        }
+    }
+
+finished:
+    *body = (HttpBodyState){0};
+    Http_FinishResponse(sock);
 }
 bool Http_Poll(uint32_t uptimeSeconds)
 {
+    for (uint8_t sock = HTTP_SOCK; sock <= HTTP_SOCK_SECONDARY; ++sock) {
+        if (s_dynamic[sock].waiting) Http_PollResponse(sock);
+    }
     /* Обрабатываем новые запросы перед следующим чтением порций из Flash. */
     for (uint8_t sock = HTTP_SOCK; sock <= HTTP_SOCK_SECONDARY; ++sock) {
-        if (s_fileTransfers[sock].active) continue;
+        if (s_fileTransfers[sock].active || s_body[sock].kind || s_dynamic[sock].waiting) continue;
         int16_t headerLength = Http_PrepareSocket(sock);
         if (headerLength != HTTP_HEADER_PENDING) Http_ServiceSocket(sock, headerLength, uptimeSeconds);
     }
     for (uint8_t sock = HTTP_SOCK; sock <= HTTP_SOCK_SECONDARY; ++sock) {
+        if (s_body[sock].kind) Http_PumpBody(sock, uptimeSeconds);
         if (s_fileTransfers[sock].active) Http_PumpFile(&s_fileTransfers[sock]);
     }
-    return Http_HasFileTransfers();
+    return Http_HasFileTransfers() || s_body[HTTP_SOCK].kind || s_body[HTTP_SOCK_SECONDARY].kind ||
+           s_dynamic[HTTP_SOCK].waiting || s_dynamic[HTTP_SOCK_SECONDARY].waiting;
 }

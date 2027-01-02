@@ -517,13 +517,16 @@ async function changeVentilationTimer(duration) {
     await request('ventilation/' + duration, {
       method: 'POST', headers: {'Content-Type': 'application/vnd.podval.settings'}, body: ''
     }, 'text');
-    await new Promise(resolve => setTimeout(resolve, 350));
-    if (refreshJob) await refreshJob;
-    await refresh(false);
-    if (!Number.isFinite(latestStatus?.ventilationSeconds) ||
-        (duration === 'cancel' ? latestStatus.ventilationSeconds > 0 : latestStatus.ventilationSeconds === 0)) {
-      write('timer-status', 'Контроллер не подтвердил действие. Проверьте режим и датчики.');
+    const targetSeconds = duration === 'cancel' ? 0 : Number(duration) * 60;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 350));
+      if (refreshJob) await refreshJob;
+      const status = await refresh(false);
+      const remaining = status?.ventilationSeconds;
+      if (targetSeconds === 0 ? remaining === 0 :
+          remaining <= targetSeconds && remaining >= targetSeconds - 5) return;
     }
+    write('timer-status', 'Контроллер не подтвердил действие. Проверьте режим и датчики.');
   } catch {
     write('timer-status', 'Не удалось отправить команду таймера.');
   } finally {
@@ -772,8 +775,10 @@ function refresh(includeHistory = true) {
   const button = byId('refresh');
   button.disabled = true;
   refreshJob = (async () => {
+    let status;
     try {
-      latestStatus = await request('status');
+      status = await request('status');
+      latestStatus = status;
       showStatus(latestStatus);
       write('connection', 'Осушитель 2.5 на связи');
       byId('connection').classList.remove('error');
@@ -783,7 +788,7 @@ function refresh(includeHistory = true) {
       showCondensation(null);
       byId('connection').classList.add('error');
     }
-    if (!includeHistory || ['home', 'history'].every(id => byId(id).hidden)) return;
+    if (!includeHistory || ['home', 'history'].every(id => byId(id).hidden)) return status;
     try {
       history = await request('history');
       const interval = Math.round(history.stepSeconds / 60);
@@ -794,6 +799,7 @@ function refresh(includeHistory = true) {
     } catch (error) {
       write('history-note', history ? 'Не удалось обновить историю.' : 'История недоступна.');
     }
+    return status;
   })().finally(() => {
     refreshJob = null;
     button.disabled = false;
@@ -1118,7 +1124,7 @@ byId('reboot').addEventListener('click', async () => {
 
 new ResizeObserver(drawHistory).observe(byId('history-content'));
 setInterval(() => {
-  if (!document.hidden && latestStatus?.ventilationSeconds > 0) refresh(false);
+  if (!document.hidden && latestStatus?.ventilationSeconds > 0) refresh(Boolean(latestStatus.autoUpdate));
   else if (!document.hidden && (!latestStatus || latestStatus.autoUpdate)) refresh();
 }, 60000);
 showTab();

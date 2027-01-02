@@ -73,15 +73,22 @@ static size_t Http_DiagLine(AppDiagReader *reader, const AppDiagRecord *record,
  * @brief Передаёт журнал диагностики клиенту.
  * @param sock Номер аппаратного сокета W5500.
  */
-static __attribute__((noinline)) void Http_DiagRead(uint8_t sock)
+static AppDiagReader s_diagStart[2];
+
+static void Http_RenderDiag(uint8_t sock)
 {
-    AppDiagReader reader = AppDiag_BeginRead();
+    AppDiagReader reader = s_diagStart[sock];
     Http_Text(sock, "200 OK", "");
     char *buffer = Http_UploadScratch();
     size_t used = 0;
     AppDiagRecord record;
-    while (AppDiag_ReadNext(&reader, &record))
+    while (reader.position != reader.end)
     {
+        uint32_t position = reader.position;
+        if (!AppDiag_ReadNext(&reader, &record) || reader.position != position + 1U) {
+            Http_AbortStream();
+            return;
+        }
         if (HTTP_UPLOAD_CHUNK - used < 96U)
         {
             if (!Http_Send(sock, buffer, (uint16_t)used)) return;
@@ -92,6 +99,11 @@ static __attribute__((noinline)) void Http_DiagRead(uint8_t sock)
     if (used) Http_Send(sock, buffer, (uint16_t)used);
 }
 
+static void Http_DiagRead(uint8_t sock)
+{
+    s_diagStart[sock] = AppDiag_BeginRead();
+    Http_Stream(sock, Http_RenderDiag);
+}
 /**
  * @brief Обрабатывает запрос очистки журнала.
  * @param sock Номер аппаратного сокета W5500.
@@ -169,14 +181,8 @@ static __attribute__((noinline)) void Http_ApiStatus(uint8_t sock, uint32_t upti
  * @brief Отправляет историю показаний в формате JSON.
  * @param sock Номер аппаратного сокета W5500.
  */
-static __attribute__((noinline)) void Http_ApiHistory(uint8_t sock)
+static void Http_RenderHistory(uint8_t sock)
 {
-    if (!AppHistory_BeginRead())
-    {
-        Http_Text(sock, "503 Service Unavailable", "History busy");
-        return;
-    }
-    /* Мьютекс удерживает историю неизменной до конца ответа. */
     uint32_t revision = AppHistory_Revision();
     char *text = httpWorkspace.text;
     const size_t capacity = sizeof(httpWorkspace.text);
@@ -185,21 +191,28 @@ static __attribute__((noinline)) void Http_ApiHistory(uint8_t sock)
                                    APP_TIME_PRINT_CHART / 1000U);
     for (unsigned i = 0; i < APP_CHART_POINT; ++i) {
         if (capacity - used < 64U) {
-            if (!Http_Send(sock, text, (uint16_t)used)) goto done;
+            if (!Http_Send(sock, text, (uint16_t)used)) return;
             used = 0;
         }
         AppHistoryPoint point;
-        if (!AppHistory_Read(revision, i, &point)) goto done;
+        if (!AppHistory_Read(revision, i, &point)) return;
         used += (size_t)snprintf_(text + used, capacity - used, "%s[%d,%d,%d,%d,%u,%u]",
                                  i ? "," : "", point.tempIn, point.tempOut, point.absIn, point.absOut,
                                  point.fanRan, point.validity);
     }
     memcpy(text + used, "]}", 3);
     Http_Print(sock, text);
-done:
-    AppHistory_EndRead();
+
 }
 
+static void Http_ApiHistory(uint8_t sock)
+{
+    if (!Http_PinHistory(sock)) {
+        Http_Text(sock, "503 Service Unavailable", "History busy");
+        return;
+    }
+    Http_Stream(sock, Http_RenderHistory);
+}
 /**
  * @brief Обрабатывает запрос изменения настроек.
  * @param sock Номер аппаратного сокета W5500.
@@ -211,7 +224,7 @@ static __attribute__((noinline)) void Http_ApiSettings(uint8_t sock, const HttpR
         if (!request->settingsContent) {
             Http_Text(sock, "415 Unsupported Media Type", "Неверный формат настроек.");
         } else if (!request->hasLength || !request->length || request->length >= 512U ||
-                   !Http_ReadBody(sock, httpWorkspace.text, (uint16_t)request->length, HAL_GetTick()) ||
+                   !Http_ReadBody(sock, httpWorkspace.text, (uint16_t)request->length) ||
                    memchr(httpWorkspace.text, '\0', request->length)) {
             Http_Text(sock, "400 Bad Request", "Некорректный запрос настроек.");
         } else {

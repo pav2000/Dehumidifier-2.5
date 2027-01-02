@@ -300,7 +300,7 @@ static void Http_PrintChart(uint8_t sock, uint32_t revision,
  * @param status Код состояния операции.
  * @param configFlags Битовые флаги настроек.
  */
-static void Http_UpdateData(uint8_t sock, const AppStatus *status, uint16_t configFlags)
+static void Http_UpdateData(uint8_t sock, const AppStatus *status, uint16_t configFlags, bool history)
 {
     char value[16];
     Http_Print(sock, "<section class=\"readings\">");
@@ -308,12 +308,12 @@ static void Http_UpdateData(uint8_t sock, const AppStatus *status, uint16_t conf
     Http_PrintSensorCard(sock, "Улица", "street", status->tempOut, status->relOut, status->absOut);
     Http_Print(sock, "</section><section class=\"charts\">");
     /* Закрепляем обе диаграммы одним снимком истории. */
-    if (AppHistory_BeginRead())
+    if (history)
     {
         uint32_t revision = AppHistory_Revision();
         Http_PrintChart(sock, revision, true, "Температура (история)");
         Http_PrintChart(sock, revision, false, "Абс. влажность (история)");
-        AppHistory_EndRead();
+
     }
     Http_Print(sock, "</section><section class=\"card errors\"><b>Ошибки датчиков</b>");
     if (status->inErr == 0) { Http_Print(sock, "<span class=\"ok\">Подвал DHT22: OK</span>"); }
@@ -336,32 +336,40 @@ static void Http_UpdateData(uint8_t sock, const AppStatus *status, uint16_t conf
  * @brief Отправляет встроенную страницу состояния и настроек.
  * @param sock Номер аппаратного сокета W5500.
  */
-void Http_LegacyPage(uint8_t sock)
-{
-    uint8_t i;
+typedef struct {
     type_setting_eeprom config;
-    char address[16];
     AppStatus status;
-    AppState_CopySettings(&config);
-    AppState_ReadStatus(&status);
+    uint8_t ip[4];
+    bool history;
+    bool rebootFailed;
+    bool saveFailed;
+} HttpLegacySnapshot;
 
+static HttpLegacySnapshot s_legacy[2];
+
+static void Http_RenderLegacy(uint8_t sock)
+{
+    const HttpLegacySnapshot *snapshot = &s_legacy[sock];
+    const type_setting_eeprom *config = &snapshot->config;
+    const AppStatus *status = &snapshot->status;
+    char address[16];
     Http_Println(sock, "HTTP/1.1 200 OK");
     Http_Println(sock, "Content-Type: text/html; charset=utf-8");
     Http_Println(sock, "Connection: close");
-    if (APP_GETBIT(config.flag, fUPDATE)) { Http_Println(sock, "Refresh:60"); }
+    if (APP_GETBIT(config->flag, fUPDATE)) { Http_Println(sock, "Refresh:60"); }
     Http_Println(sock, "");
 
     Http_Print(sock, indexMain0);
     Http_Print(sock, "<span class=\"badge\">Вентилятор: <b class=\"");
-    Http_Print(sock, APP_GETBIT(status.flags, FAN_BIT) ? "good\">Включён</b></span>" : "bad\">Выключен</b></span>");
+    Http_Print(sock, APP_GETBIT(status->flags, FAN_BIT) ? "good\">Включён</b></span>" : "bad\">Выключен</b></span>");
     Http_Print(sock, "<span class=\"badge\">Сеть: <b class=\"");
-    Http_Print(sock, status.linkUp ? "good\">Подключена</b></span>" : "bad\">Нет связи</b></span>");
+    Http_Print(sock, status->linkUp ? "good\">Подключена</b></span>" : "bad\">Нет связи</b></span>");
     Http_Print(sock, "<span class=\"badge\">IP: <b>");
-    uint8_t localIp[4];
-    Network_GetLocalIp(localIp);
-    Http_Print(sock, AppIpToString(address, localIp));
+
+
+    Http_Print(sock, AppIpToString(address, snapshot->ip));
     Http_Print(sock, "</b></span><span class=\"badge\">MAC: <b>");
-    for (i = 0; i < 6; ++i)
+    for (unsigned i = 0; i < 6; ++i)
     {
         Http_Print(sock, AppUint8ToHex(address, NetworkMac[i]) + 2);
         if (i != 5) { Http_Print(sock, ":"); }
@@ -369,68 +377,80 @@ void Http_LegacyPage(uint8_t sock)
     Http_Print(sock, "</b></span>");
     snprintf_(httpWorkspace.text, sizeof(httpWorkspace.text), "<span class=\"badge\">Прошивка: <b>v%d</b></span>", APP_VERSION);
     Http_Print(sock, httpWorkspace.text);
-    Http_Print(sock, status.inErr == 0 && status.outErr == 0
+    Http_Print(sock, status->inErr == 0 && status->outErr == 0
         ? "<span class=\"badge good\">Датчики: OK</span>"
         : "<span class=\"badge bad\">Есть ошибки датчиков</span>");
     Http_Print(sock, indexMain1);
 
-    if (Persistence_RebootFailed())
+    if (snapshot->rebootFailed)
     {
         Http_Print(sock, "<p class=\"bad\">Перезапуск отменён из-за ошибки записи во Flash. Повторите команду.</p>");
     }
-    if (Persistence_SaveFailed())
+    if (snapshot->saveFailed)
     {
         Http_Print(sock, "<p class=\"bad\">Ошибка записи настроек во Flash. Устройство повторит сохранение.</p>");
     }
-    Http_PrintModeForm(sock, &config);
-    Http_UpdateData(sock, &status, config.flag);
+    Http_PrintModeForm(sock, config);
+    Http_UpdateData(sock, status, config->flag, snapshot->history);
 
-    if (APP_GETBIT(config.flag, fFULL_WEB))
+    if (APP_GETBIT(config->flag, fFULL_WEB))
     {
         Http_Print(sock, "<section class=\"card settings\"><h2>Настройки</h2><form action=\"/get\" method=\"get\"><div class=\"settings-grid\">");
 
         Http_Print(sock, "<div class=\"group\"><h3>Сеть</h3>");
-        Http_InputCheckbox(sock, "Получение настроек по DHCP", "DHCP", APP_GETBIT(config.flag, fDHCP));
-        Http_InputText(sock, "IP адрес", "IP", AppIpToString(address, config.ip), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
-        Http_InputText(sock, "DNS", "DNS", AppIpToString(address, config.dns), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
-        Http_InputText(sock, "Шлюз", "gateway", AppIpToString(address, config.gateway), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
-        Http_InputText(sock, "Маска подсети", "mask", AppIpToString(address, config.mask), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+        Http_InputCheckbox(sock, "Получение настроек по DHCP", "DHCP", APP_GETBIT(config->flag, fDHCP));
+        Http_InputText(sock, "IP адрес", "IP", AppIpToString(address, config->ip), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+        Http_InputText(sock, "DNS", "DNS", AppIpToString(address, config->dns), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+        Http_InputText(sock, "Шлюз", "gateway", AppIpToString(address, config->gateway), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
+        Http_InputText(sock, "Маска подсети", "mask", AppIpToString(address, config->mask), 16, "\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}\\.\\d{1,3}");
         Http_Print(sock, "</div><div class=\"group\"><h3>Опции</h3>");
-        Http_InputCheckbox(sock, "Обновление времени по NTP", "NTP", APP_GETBIT(config.flag, fNTP));
-        Http_InputCheckbox(sock, "Обновлять страницу раз в 60 секунд", "UPDATE", APP_GETBIT(config.flag, fUPDATE));
-        Http_InputCheckbox(sock, "Повернуть дисплей на 180°", "TFT_180", APP_GETBIT(config.flag, fTFT_180));
-        Http_InputCheckbox(sock, "Выключить дисплей", "TFT_OFF", APP_GETBIT(config.flag, fTFT_OFF));
-        Http_InputCheckbox(sock, "Переинициализировать дисплей каждый час", "TFT_RST", APP_GETBIT(config.flag, fTFT_RST));
-        Http_InputCheckbox(sock, "Включить звуковой сигнал", "BEEP", APP_GETBIT(config.flag, fBEEP));
+        Http_InputCheckbox(sock, "Обновление времени по NTP", "NTP", APP_GETBIT(config->flag, fNTP));
+        Http_InputCheckbox(sock, "Обновлять страницу раз в 60 секунд", "UPDATE", APP_GETBIT(config->flag, fUPDATE));
+        Http_InputCheckbox(sock, "Повернуть дисплей на 180°", "TFT_180", APP_GETBIT(config->flag, fTFT_180));
+        Http_InputCheckbox(sock, "Выключить дисплей", "TFT_OFF", APP_GETBIT(config->flag, fTFT_OFF));
+        Http_InputCheckbox(sock, "Переинициализировать дисплей каждый час", "TFT_RST", APP_GETBIT(config->flag, fTFT_RST));
+        Http_InputCheckbox(sock, "Включить звуковой сигнал", "BEEP", APP_GETBIT(config->flag, fBEEP));
         Http_InputCheckbox(sock, "Программный сброс осушителя", "RST", false);
 
         Http_Print(sock, "</div><div class=\"group\"><h3>Датчик тока ACS758</h3>");
-        Http_InputCheckbox(sock, "Ежедневный тест вентилятора", "TEST", APP_GETBIT(config.flag, fTEST));
-        Http_InputCheckbox(sock, "Автоопределение смещения нуля", "AUTO", APP_GETBIT(config.flag, fAUTO));
+        Http_InputCheckbox(sock, "Ежедневный тест вентилятора", "TEST", APP_GETBIT(config->flag, fTEST));
+        Http_InputCheckbox(sock, "Автоопределение смещения нуля", "AUTO", APP_GETBIT(config->flag, fAUTO));
         {
             char arg[8];
-            Http_InputText(sock, "Смещение нуля (мВ)", "CONST", AppItoa(arg, config.constACS758), 4, "\\d{1,4}");
-            Http_InputText(sock, "Минимальный ток при тесте (мА)", "CurMin", AppItoa(arg, config.CurMin), 4, "\\d{1,4}");
+            Http_InputText(sock, "Смещение нуля (мВ)", "CONST", AppItoa(arg, config->constACS758), 4, "\\d{1,4}");
+            Http_InputText(sock, "Минимальный ток при тесте (мА)", "CurMin", AppItoa(arg, config->CurMin), 4, "\\d{1,4}");
             char current[16];
-            if (status.currentValid) { snprintf_(current, sizeof(current), "%u мА", (unsigned)status.current); }
+            if (status->currentValid) { snprintf_(current, sizeof(current), "%u мА", (unsigned)status->current); }
             else { strcpy(current, "—"); }
             snprintf_(httpWorkspace.text, sizeof(httpWorkspace.text), "<p>Текущий ток: <b>%s</b><br>Смещение: <b>%u мВ</b></p>",
-                     current, (unsigned)(status.offset / 10U));
+                     current, (unsigned)(status->offset / 10U));
             Http_Print(sock, httpWorkspace.text);
         }
 
         Http_Print(sock, "</div><div class=\"group\"><h3>Поправки DHT22</h3>");
         {
             char arg[8];
-            Http_InputText(sock, "Температура подвала (сотые °C)", "eTIN", AppItoa(arg, config.eTIN), 4, "-?[0-9]{1,3}");
-            Http_InputText(sock, "Температура улицы (сотые °C)", "eTOUT", AppItoa(arg, config.eTOUT), 4, "-?[0-9]{1,3}");
-            Http_InputText(sock, "Влажность подвала (сотые %)", "eHIN", AppItoa(arg, config.eHIN), 4, "-?[0-9]{1,3}");
-            Http_InputText(sock, "Влажность улицы (сотые %)", "eHOUT", AppItoa(arg, config.eHOUT), 4, "-?[0-9]{1,3}");
-            Http_InputText(sock, "Окно усреднения (1–10 замеров)", "AVG", AppItoa(arg, config.averageWindow), 2, "([1-9]|10)");
+            Http_InputText(sock, "Температура подвала (сотые °C)", "eTIN", AppItoa(arg, config->eTIN), 4, "-?[0-9]{1,3}");
+            Http_InputText(sock, "Температура улицы (сотые °C)", "eTOUT", AppItoa(arg, config->eTOUT), 4, "-?[0-9]{1,3}");
+            Http_InputText(sock, "Влажность подвала (сотые %)", "eHIN", AppItoa(arg, config->eHIN), 4, "-?[0-9]{1,3}");
+            Http_InputText(sock, "Влажность улицы (сотые %)", "eHOUT", AppItoa(arg, config->eHOUT), 4, "-?[0-9]{1,3}");
+            Http_InputText(sock, "Окно усреднения (1–10 замеров)", "AVG", AppItoa(arg, config->averageWindow), 2, "([1-9]|10)");
         }
         Http_Print(sock, "</div></div><div class=\"save-row\"><button class=\"save\" type=\"submit\" name=\"send\" value=\"Apply\">Сохранить настройки</button></div></form></section>");
     }
 
     Http_Print(sock, "<footer class=\"foot\">Осушитель 2.5</footer>");
     Http_Print(sock, indexMain3);
+}
+
+void Http_LegacyPage(uint8_t sock)
+{
+    HttpLegacySnapshot *snapshot = &s_legacy[sock];
+    AppState_CopySettings(&snapshot->config);
+    AppState_ReadStatus(&snapshot->status);
+    Network_GetLocalIp(snapshot->ip);
+    snapshot->rebootFailed = Persistence_RebootFailed();
+    snapshot->saveFailed = Persistence_SaveFailed();
+    snapshot->history = Http_PinHistory(sock);
+    Http_Stream(sock, Http_RenderLegacy);
 }

@@ -168,6 +168,7 @@ void Control_CancelPendingReset(void)
 static volatile uint32_t s_ventilationDeadline;
 static volatile bool s_ventilationActive;
 static bool VentilationAllowed(void);
+static void FinishVentilation(void);
 
 void Control_ApplyCommands(void)
 {
@@ -181,9 +182,7 @@ void Control_ApplyCommands(void)
         {
             if (s_ventilationActive)
             {
-                s_ventilationActive = false;
-                Control_FanOff();
-                sensors.fanReason = FAN_WAIT;
+                FinishVentilation();
             }
         }
         else if ((minutes == 15U || minutes == 30U || minutes == 60U) && VentilationAllowed() &&
@@ -247,7 +246,12 @@ void Control_ApplyCommands(void)
     {
         StopForBlockOff();
     }
-    if (before.averageWindow != setting.averageWindow) { RecalculateAverages(); }
+    if (before.averageWindow != setting.averageWindow ||
+        before.eTIN != setting.eTIN || before.eTOUT != setting.eTOUT ||
+        before.eHIN != setting.eHIN || before.eHOUT != setting.eHOUT)
+    {
+        RecalculateAverages();
+    }
     AppState_PublishStatus();
 }
 
@@ -829,8 +833,7 @@ float Control_CalculationAbsH(float t, float h)
  * @param humidityCorrection Поправка показаний в сотых долях.
  * @return Код результата чтения.
  */
-static uint8_t ReadDht(DHT22_Handle *sensor, DhtWindow *window,
-                       int16_t temperatureCorrection, int16_t humidityCorrection)
+static uint8_t ReadDht(DHT22_Handle *sensor, DhtWindow *window)
 {
     float temperature, humidity;
     uint8_t error = (uint8_t)DHT22_Read(sensor, &temperature, &humidity);
@@ -840,13 +843,8 @@ static uint8_t ReadDht(DHT22_Handle *sensor, DhtWindow *window,
         uint32_t now = HAL_GetTick();
         if (now - window->lastSuccess >= 5U * APP_TIME_SCAN_SENSOR) window->count = 0;
         window->lastSuccess = now;
-        /* Ограничиваем влажность после поправки перед расчётом абсолютной влажности. */
-        int16_t correctedHumidity = SampleHundredths(humidity, humidityCorrection);
-        if (correctedHumidity < 0) correctedHumidity = 0;
-        if (correctedHumidity > 10000) correctedHumidity = 10000;
         window->samples[window->next] = (DhtSample){
-            SampleHundredths(temperature, temperatureCorrection),
-            correctedHumidity
+            SampleHundredths(temperature, 0), SampleHundredths(humidity, 0)
         };
         window->next = (window->next + 1U) % APP_AVERAGE_MAX;
         if (window->count < APP_AVERAGE_MAX) { ++window->count; }
@@ -862,7 +860,8 @@ static uint8_t ReadDht(DHT22_Handle *sensor, DhtWindow *window,
  * @param absolute Выход для абсолютной влажности, 0,01 г/м³.
  */
 static void AverageDht(const DhtWindow *window, int16_t *temperature,
-                       int16_t *relative, int16_t *absolute)
+                       int16_t *relative, int16_t *absolute,
+                       int16_t temperatureCorrection, int16_t humidityCorrection)
 {
     unsigned count = setting.averageWindow;
     if (count < APP_AVERAGE_MIN || count > APP_AVERAGE_MAX) { count = APP_AVERAGE_DEFAULT; }
@@ -875,8 +874,14 @@ static void AverageDht(const DhtWindow *window, int16_t *temperature,
     {
         /* Обходим кольцевое окно от самых свежих замеров. */
         index = index == 0 ? APP_AVERAGE_MAX - 1U : index - 1U;
-        tempSum += window->samples[index].temperature;
-        humiditySum += window->samples[index].humidity;
+        int32_t temp = (int32_t)window->samples[index].temperature + temperatureCorrection;
+        int32_t humidity = (int32_t)window->samples[index].humidity + humidityCorrection;
+        if (temp < INT16_MIN) temp = INT16_MIN;
+        if (temp > INT16_MAX) temp = INT16_MAX;
+        if (humidity < 0) humidity = 0;
+        if (humidity > 10000) humidity = 10000;
+        tempSum += temp;
+        humiditySum += humidity;
     }
     *temperature = (int16_t)(tempSum / (int32_t)count);
     *relative = (int16_t)(humiditySum / (int32_t)count);
@@ -893,8 +898,10 @@ static void AverageDht(const DhtWindow *window, int16_t *temperature,
  */
 static void RecalculateAverages(void)
 {
-    AverageDht(&s_inWindow, &sensors.av_tIn, &sensors.av_relHIn, &sensors.av_absHIn);
-    AverageDht(&s_outWindow, &sensors.av_tOut, &sensors.av_relHOut, &sensors.av_absHOut);
+    AverageDht(&s_inWindow, &sensors.av_tIn, &sensors.av_relHIn, &sensors.av_absHIn,
+               setting.eTIN, setting.eHIN);
+    AverageDht(&s_outWindow, &sensors.av_tOut, &sensors.av_relHOut, &sensors.av_absHOut,
+               setting.eTOUT, setting.eHOUT);
     /* Решение допустимо только при корректном чтении обоих датчиков. */
     if (s_inWindow.count != 0 && s_outWindow.count != 0 &&
         sensors.inErr == DHT22_ErrSuccess && sensors.outErr == DHT22_ErrSuccess)
@@ -944,14 +951,14 @@ static bool MeasureDht(bool retry)
     bool readOut = !retry || sensors.outErr != DHT22_ErrSuccess;
     if (readIn)
     {
-        sensors.inErr = ReadDht(&s_dhtIn, &s_inWindow, setting.eTIN, setting.eHIN);
+        sensors.inErr = ReadDht(&s_dhtIn, &s_inWindow);
         if (sensors.inErr != DHT22_ErrSuccess) { ++sensors.numErrIn; }
         LogDht(&s_dhtInDiag, APP_DIAG_EVENT_DHT_IN, sensors.inErr);
     }
     if (readOut)
     {
         if (readIn) { osDelay(10); }
-        sensors.outErr = ReadDht(&s_dhtOut, &s_outWindow, setting.eTOUT, setting.eHOUT);
+        sensors.outErr = ReadDht(&s_dhtOut, &s_outWindow);
         if (sensors.outErr != DHT22_ErrSuccess) { ++sensors.numErrOut; }
         LogDht(&s_dhtOutDiag, APP_DIAG_EVENT_DHT_OUT, sensors.outErr);
     }
@@ -1075,9 +1082,26 @@ static bool VentilationAllowed(void)
 void Control_PollVentilationTimer(void)
 {
     if (!s_ventilationActive || (Control_VentilationSeconds() && VentilationAllowed())) { return; }
+    FinishVentilation();
+}
+
+static void FinishVentilation(void)
+{
     s_ventilationActive = false;
-    Control_FanOff();
-    sensors.fanReason = FAN_WAIT;
+    if (Control_MotorTestActive()) { return; }
+    if (setting.mode == HOOD_ON || VentilationAllowed())
+    {
+        Control_CheckOn();
+    }
+    else if (setting.mode == BLOCK_OFF)
+    {
+        StopForBlockOff();
+    }
+    else
+    {
+        Control_FanOff();
+        sensors.fanReason = FAN_WAIT;
+    }
 }
 
 /**

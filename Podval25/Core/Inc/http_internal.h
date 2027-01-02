@@ -67,12 +67,19 @@ void Http_StartThroughput(uint8_t sock);
  * @return Указатель на рабочий буфер.
  */
 char *Http_UploadScratch(void);
+
+/* Выводит ответ из неизменяемых данных. При заполнении TX функция render
+ * вызывается снова после SENDOK. Уже отправленный префикс пропускается. */
+void Http_Stream(uint8_t sock, void (*render)(uint8_t));
+void Http_AbortStream(void);
+bool Http_PinHistory(uint8_t sock);
+
 /**
- * @brief Передаёт данные клиенту через сокет.
+ * @brief Добавляет данные в текущую порцию TX.
  * @param sock Номер аппаратного сокета W5500.
  * @param data Данные для передачи.
  * @param length Размер данных, байт.
- * @return true при успешной передаче.
+ * @return true, если весь фрагмент учтён в ответе.
  */
 bool Http_Send(uint8_t sock, const void *data, uint16_t length);
 /**
@@ -95,14 +102,14 @@ void Http_Println(uint8_t sock, const char *text);
  */
 void Http_Text(uint8_t sock, const char *status, const char *message);
 /**
- * @brief Читает тело запроса с ограничением времени.
+ * @brief Читает полностью полученное тело запроса.
  * @param sock Номер аппаратного сокета W5500.
  * @param data Буфер для тела запроса.
  * @param count Число байтов для чтения.
  * @param started Монотонная метка времени, мс.
  * @return true при полном чтении.
  */
-bool Http_ReadBody(uint8_t sock, void *data, uint16_t count, uint32_t started);
+bool Http_ReadBody(uint8_t sock, void *data, uint16_t count);
 
 /**
  * @brief Направляет запрос к обработчику API.

@@ -181,7 +181,7 @@ void WebInstall_Poll(uint32_t now)
             stateSince = now;
             AppDiag_Write(APP_DIAG_EVENT_INSTALL_ERASE, APP_DIAG_OK, 0);
         }
-    } else if (state == WEB_INSTALL_READY && now - stateSince >= SESSION_IDLE_MS) {
+    } else if (state == WEB_INSTALL_READY && !current.address && now - stateSince >= SESSION_IDLE_MS) {
         WebInstall_Abort();
     }
 }

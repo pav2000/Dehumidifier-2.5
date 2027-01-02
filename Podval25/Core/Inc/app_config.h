@@ -28,7 +28,7 @@ extern "C" {
 #define APP_DEBUG /**< Вывод отладочной информации. */
 /* APP_DEMO ускоряет циклы; APP_USE_HEAT разрешает нагреватель. */
 
-#define APP_VERSION    71 /**< Версия прошивки. */
+#define APP_VERSION    72 /**< Версия прошивки. */
 
 #define APP_GETBIT(b, f)   ((b) & (1U << (f)) ? true : false) /**< Чтение бита. */
 #define APP_SETBIT1(b, f)  ((b) |= (1U << (f))) /**< Установка бита. */

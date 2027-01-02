@@ -18,6 +18,8 @@
 #include <stdbool.h>
 #include <string.h>
 #include <stdlib.h>
+#include <limits.h>
+#include <math.h>
 
 static const char kHexDigits[] = "0123456789ABCDEF"; /**< Цифры для шестнадцатеричного форматирования. */
 
@@ -91,17 +93,24 @@ char *AppFtoa(char *out, double f, int precision)
 {
     static const long pow10[] = {1, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000};
     char *ret = out;
-    long whole = (long)f;
-    long frac;
-
+    if (!isfinite(f) || fabs(f) >= -(double)LONG_MIN ||
+        precision < 0 || (size_t)precision >= sizeof(pow10) / sizeof(pow10[0])) {
+        *out = '\0';
+        return ret;
+    }
+    if (signbit(f)) *out++ = '-';
+    double magnitude = fabs(f);
+    long whole = (long)magnitude;
     AppItoa(out, whole);
+    if (!precision) return ret;
     while (*out) { out++; }
     *out++ = '.';
-
-    frac = (long)((f - (double)whole) * (double)pow10[precision]);
-    if (frac < 0) { frac = -frac; }
-    AppItoa(out, frac);
-
+    long frac = (long)((magnitude - (double)whole) * (double)pow10[precision]);
+    for (long place = pow10[precision - 1]; place; place /= 10) {
+        *out++ = (char)('0' + frac / place);
+        frac %= place;
+    }
+    *out = '\0';
     return ret;
 }
 
@@ -190,23 +199,22 @@ char *AppIpToString(char *buffer, const uint8_t ip[4])
 bool AppParseIpAddress(const char *str, char sep, uint8_t ip[4])
 {
     uint8_t tmp[4];
-    int i;
-
-    for (i = 0; i < 4; i++)
+    for (unsigned i = 0; i < 4; i++)
     {
-        char firstCh = str[0];
-        long val = strtol(str, NULL, 10);
-
-        if (val < 0 || val > 255) { return false; }
-        if (val == 0 && firstCh != '0') { return false; }
+        if (*str < '0' || *str > '9') { return false; }
+        unsigned val = 0;
+        do {
+            val = val * 10U + (unsigned)(*str++ - '0');
+            if (val > 255U) { return false; }
+        } while (*str >= '0' && *str <= '9');
         tmp[i] = (uint8_t)val;
-
-        str = strchr(str, sep);
-        if (str == NULL) { break; }
-        str++;
+        if (i == 3U) {
+            if (*str != '\0') { return false; }
+        } else {
+            if (*str == '\0' || *str != sep) { return false; }
+            ++str;
+        }
     }
-
-    if (i < 3) { return false; }
 
     memcpy(ip, tmp, 4);
     return true;
