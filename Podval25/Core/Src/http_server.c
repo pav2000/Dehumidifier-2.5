@@ -145,6 +145,7 @@ typedef struct {
     bool active; /**< Признак открытой передачи. */
     bool waiting; /**< Признак ожидания завершения SEND. */
     bool acknowledged; /**< Признак получения SENDOK для текущей команды. */
+    bool generated; /**< Источник данных — рабочий буфер вместо Flash. */
 } HttpFileTransfer;
 
 static HttpFileTransfer s_fileTransfers[2]; /**< Передачи файлов, индекс равен номеру HTTP-сокета. */
@@ -751,6 +752,11 @@ static void Http_RecordSendWait(HttpFileTransfer *transfer)
 static void Http_EndFile(HttpFileTransfer *transfer, int32_t error)
 {
     transfer->active = false;
+    if (transfer->generated) {
+        /* Замер сети не заменяет диагностику последней передачи из Flash. */
+        Http_EndResponse(transfer->timing.socket, error == 0, error);
+        return;
+    }
     transfer->timing.complete = error == 0;
     transfer->timing.totalMs = HAL_GetTick() - transfer->timing.startedMs;
     transfer->timing.sequence = s_fileTiming.sequence == UINT32_MAX ? 1 : s_fileTiming.sequence + 1;
@@ -820,12 +826,17 @@ static void Http_PumpFile(HttpFileTransfer *transfer)
         return;
     }
 
-    /* Общая рабочая область нужна только для чтения и записи текущей порции. */
+    /* Буфер принадлежит текущему вызову. После выхода данные остаются в TX W5500. */
+    if (transfer->generated) memset(httpWorkspace.text, 'A', sizeof(httpWorkspace.text));
     while (transfer->queued < transfer->timing.batchLimit && transfer->offset < transfer->file.size) {
         uint16_t available = transfer->timing.batchLimit - transfer->queued;
         uint32_t remaining = transfer->file.size - transfer->offset;
         uint16_t count = available > sizeof(httpWorkspace.text) ? sizeof(httpWorkspace.text) : available;
         if (remaining < count) count = (uint16_t)remaining;
+        if (transfer->generated) {
+            Http_AppendFileData(transfer, httpWorkspace.text, count);
+            continue;
+        }
         uint32_t started = DWT_Cycles();
         SfStatus status = Sf_Read(&transfer->file, transfer->offset, httpWorkspace.text, count);
         transfer->timing.flashUs += DWT_ElapsedUs(started);
@@ -933,9 +944,49 @@ static void Http_ServeFile(uint8_t sock, const char *name, bool index, const cha
     if (count) Http_AppendFileData(transfer, buffer, count);
 }
 /**
- * @brief Форматирует и отправляет замеры последней передачи файла.
+ * @brief Добавляет порционную отдачу тестовых данных без чтения файла.
  * @param sock Номер сокета диагностического запроса.
  */
+void Http_StartThroughput(uint8_t sock)
+{
+    enum { BODY_BYTES = 1024UL * 1024UL };
+    for (unsigned i = 0; i < 2; ++i) {
+        if (s_fileTransfers[i].active && s_fileTransfers[i].generated) {
+            Http_Text(sock, "503 Service Unavailable", "Замер скорости уже запущен.");
+            return;
+        }
+    }
+
+    /* После выбора маршрута строка запроса больше не нужна. */
+    char *header = httpWorkspace.text;
+    int length = snprintf_(header, sizeof(httpWorkspace.text),
+        "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: %lu\r\n"
+        "Cache-Control: no-store, no-transform\r\nConnection: close\r\n\r\n", (unsigned long)BODY_BYTES);
+    uint16_t capacity = getSn_TxMAX(sock);
+    if (length <= 0 || (size_t)length >= sizeof(httpWorkspace.text) || length > capacity) {
+        s_responseError = SOCKERR_BUFFER;
+        return;
+    }
+
+    /* Используем тот же опрос SENDOK и частичной отправки, что для файлов. */
+    HttpFileTransfer *transfer = &s_fileTransfers[sock];
+    memset(transfer, 0, sizeof(*transfer));
+    transfer->file.size = BODY_BYTES;
+    transfer->capacity = capacity;
+    transfer->cursor = getSn_TX_WR(sock);
+    transfer->timing.socket = sock;
+    transfer->timing.batchLimit = capacity;
+    if (sock == HTTP_SOCK_SECONDARY) {
+        uint32_t twoSegments = 2UL * getSn_MSSR(sock);
+        if (twoSegments >= (uint32_t)length && twoSegments <= capacity)
+            transfer->timing.batchLimit = (uint16_t)twoSegments;
+    }
+    transfer->generated = true;
+    transfer->active = true;
+    Http_AppendFileBatch(transfer, (uint8_t *)header, (uint16_t)length);
+}
+
+/** Форматирует замеры последней передачи файла из Flash. */
 void Http_FileTimingReport(uint8_t sock)
 {
     snprintf_(httpWorkspace.text, sizeof(httpWorkspace.text),

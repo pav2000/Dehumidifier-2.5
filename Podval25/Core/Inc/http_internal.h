@@ -60,6 +60,8 @@ bool Http_Poll(uint32_t uptimeSeconds);
  * @param sock Номер сокета W5500.
  */
 void Http_FileTimingReport(uint8_t sock);
+/** Запускает передачу 1 МиБ из рабочего буфера для замера сети. */
+void Http_StartThroughput(uint8_t sock);
 /**
  * @brief Предоставляет буфер загрузки файлов.
  * @return Указатель на рабочий буфер.

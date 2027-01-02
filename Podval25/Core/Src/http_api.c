@@ -336,6 +336,7 @@ void Http_ApiDispatch(uint8_t sock, const HttpRequest *request, uint32_t uptimeS
     if (!request->post && !strcmp(path, "/api/diag")) Http_DiagRead(sock);
     else if (request->post && !strcmp(path, "/api/diag/clear")) Http_DiagClear(sock, request);
     else if (WebInstall_Active()) Http_Text(sock, "503 Service Unavailable", "Идёт установка.");
+    else if (!request->post && !strcmp(path, "/api/diag/throughput")) Http_StartThroughput(sock);
     else if (!request->post && !strcmp(path, "/api/diag/acs")) {
         static AcsDiagnostic a;
         Control_ReadAcsDiagnostic(&a);

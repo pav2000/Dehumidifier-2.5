@@ -19,10 +19,11 @@ let editing = false;
 let saving = false;
 let refreshJob;
 let settingsJob;
+let networkTestRunning = false;
 let requestQueue = Promise.resolve();
 
 function request(path, options, responseType = 'json') {
-  // The firmware serves HTTP through one W5500 socket.
+  // Обычные запросы идут по очереди, чтобы сохранять порядок действий интерфейса.
   const job = requestQueue.then(async () => {
     await new Promise(resolve => setTimeout(resolve, 80));
     const response = await fetch('/api/' + path, { ...options, signal: AbortSignal.timeout(8000) });
@@ -767,7 +768,7 @@ async function saveSettings(event) {
 }
 
 function refresh(includeHistory = true) {
-  if (refreshJob || saving) return refreshJob;
+  if (refreshJob || saving || networkTestRunning) return refreshJob;
   const button = byId('refresh');
   button.disabled = true;
   refreshJob = (async () => {
@@ -798,6 +799,67 @@ function refresh(includeHistory = true) {
     button.disabled = false;
   });
   return refreshJob;
+}
+
+async function measureNetwork(checkStatus) {
+  if (networkTestRunning) return;
+  networkTestRunning = true;
+  const buttons = [byId('network-throughput'), byId('network-latency')];
+  for (const button of buttons) button.disabled = true;
+  write('network-test-result', 'Выполняется замер…');
+  const controller = new AbortController();
+  const options = { cache: 'no-store', signal: AbortSignal.any([controller.signal, AbortSignal.timeout(30000)]) };
+  try {
+    await refreshJob;
+    await requestQueue;
+    const start = performance.now();
+    const response = await fetch('/api/diag/throughput', options);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    const headersAt = performance.now();
+    const reader = response.body.getReader();
+    const expected = 1024 * 1024;
+    let bytes = 0;
+    let firstByteAt;
+    let statusJob;
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value.byteLength) continue;
+      bytes += value.byteLength;
+      firstByteAt ??= performance.now();
+      if (bytes > expected) throw new Error('Превышен размер тестового ответа.');
+      if (checkStatus && !statusJob && bytes < expected) {
+        // Запрос идёт вне общей очереди, пока первый сокет ещё отдаёт тестовый поток.
+        const probeStart = performance.now();
+        statusJob = fetch('/api/status', options).then(async status => {
+          if (!status.ok) throw new Error(`HTTP ${status.status}`);
+          await status.json();
+          return { finished: performance.now(), started: probeStart };
+        }).catch(error => ({ error: error.message }));
+      }
+    }
+    const finished = performance.now();
+    if (bytes !== expected) throw new Error('Получен неполный тестовый ответ.');
+    const speed = bytes * 8 / (Math.max(1, finished - headersAt) * 1000);
+    const format = (value, digits = 0) => value.toLocaleString('ru-RU', { maximumFractionDigits: digits });
+    let result = `${format(speed, 2)} Мбит/с · первый байт ${format(firstByteAt - start)} мс`;
+    if (checkStatus) {
+      const probe = await statusJob;
+      if (!probe) result += ' · поток завершился до запуска запроса статуса';
+      else if (probe.error) result += ` · ошибка статуса: ${probe.error}`;
+      else {
+        result += ` · статус ${format(probe.finished - probe.started)} мс`;
+        if (probe.finished > finished) result += ' (ответ завершился после передачи)';
+      }
+    }
+    write('network-test-result', result);
+  } catch (error) {
+    write('network-test-result', `Замер не выполнен. ${error.message}`);
+  } finally {
+    controller.abort();
+    networkTestRunning = false;
+    for (const button of buttons) button.disabled = false;
+  }
 }
 
 async function updateDiagnosticLog(action = 'refresh') {
@@ -948,6 +1010,8 @@ window.addEventListener('hashchange', showTab);
 byId('diag-refresh').onclick = () => updateDiagnosticLog();
 byId('diag-clear').onclick = () => updateDiagnosticLog('clear');
 byId('diag-save').onclick = () => updateDiagnosticLog('save');
+byId('network-throughput').onclick = () => measureNetwork(false);
+byId('network-latency').onclick = () => measureNetwork(true);
 byId('fan-test').addEventListener('click', async () => {
   const button = byId('fan-test');
   if (button.disabled) return;
