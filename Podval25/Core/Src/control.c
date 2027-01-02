@@ -288,6 +288,7 @@ typedef struct
 {
     DhtSample samples[APP_AVERAGE_MAX]; /**< Буфер корректных замеров датчика. */
     unsigned next, /**< Индекс следующего элемента. */ count; /**< Число действительных элементов. */
+    uint32_t lastSuccess;
 } DhtWindow;
 
 static DhtWindow s_inWindow; /**< Окно корректных замеров внутреннего датчика. */
@@ -835,9 +836,17 @@ static uint8_t ReadDht(DHT22_Handle *sensor, DhtWindow *window,
     uint8_t error = (uint8_t)DHT22_Read(sensor, &temperature, &humidity);
     if (error == DHT22_ErrSuccess)
     {
+        /* После долгого отказа собираем среднее из свежих замеров. */
+        uint32_t now = HAL_GetTick();
+        if (now - window->lastSuccess >= 5U * APP_TIME_SCAN_SENSOR) window->count = 0;
+        window->lastSuccess = now;
+        /* Ограничиваем влажность после поправки перед расчётом абсолютной влажности. */
+        int16_t correctedHumidity = SampleHundredths(humidity, humidityCorrection);
+        if (correctedHumidity < 0) correctedHumidity = 0;
+        if (correctedHumidity > 10000) correctedHumidity = 10000;
         window->samples[window->next] = (DhtSample){
             SampleHundredths(temperature, temperatureCorrection),
-            SampleHundredths(humidity, humidityCorrection)
+            correctedHumidity
         };
         window->next = (window->next + 1U) % APP_AVERAGE_MAX;
         if (window->count < APP_AVERAGE_MAX) { ++window->count; }
@@ -1023,6 +1032,7 @@ static bool PollFanServiceTest(void)
 {
     if (!s_rebootRequested && HAL_GetTick() - s_motorTestPhaseTick < FAN_SERVICE_DURATION_MS)
     {
+        if (APP_GETBIT(setting.flag, fAUTO)) Control_UpdateCurrent();
         return true;
     }
 

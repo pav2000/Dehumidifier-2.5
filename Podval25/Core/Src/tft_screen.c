@@ -414,11 +414,34 @@ static bool DrawCharts(uint32_t revision)
     uint8_t previousValid = 0;
     for (unsigned i = 0; i < PLOT_WIDTH; ++i)
     {
-        AppHistoryPoint point;
-        if (!AppHistory_Read(revision, i * (APP_CHART_POINT - 1U) / (PLOT_WIDTH - 1U), &point)) { return false; }
+        /* Каждый столбец охватывает интервал истории. Сохраняем экстремумы и работу реле. */
+        unsigned start = (i * APP_CHART_POINT + PLOT_WIDTH - 1U) / PLOT_WIDTH;
+        unsigned end = ((i + 1U) * APP_CHART_POINT + PLOT_WIDTH - 1U) / PLOT_WIDTH;
+        bool recorded = false, fanRan = false;
+        uint8_t anyValid = 0, allValid = APP_HISTORY_IN_VALID | APP_HISTORY_OUT_VALID;
+        uint16_t low[4] = {UINT16_MAX, UINT16_MAX, UINT16_MAX, UINT16_MAX};
+        uint16_t high[4] = {0}, current[4] = {0};
+        for (unsigned index = start; index < end; ++index) {
+            AppHistoryPoint point;
+            if (!AppHistory_Read(revision, index, &point)) return false;
+            uint8_t valid = (point.validity & APP_HISTORY_RECORDED) ? point.validity : 0U;
+            recorded |= valid != 0;
+            fanRan |= valid && point.fanRan;
+            anyValid |= valid;
+            allValid &= valid;
+            uint16_t values[] = {
+                PlotY(point.tempIn, -2500, 2500), PlotY(point.tempOut, -2500, 2500),
+                PlotY(point.absIn, 0, 2000), PlotY(point.absOut, 0, 2000),
+            };
+            for (unsigned trace = 0; trace < 4; ++trace) {
+                if (!(valid & (trace % 2 == 0 ? APP_HISTORY_IN_VALID : APP_HISTORY_OUT_VALID))) continue;
+                current[trace] = values[trace];
+                if (values[trace] < low[trace]) low[trace] = values[trace];
+                if (values[trace] > high[trace]) high[trace] = values[trace];
+            }
+        }
         uint16_t x = PLOT_X + i;
-        bool recorded = (point.validity & APP_HISTORY_RECORDED) != 0;
-        uint16_t shade = !recorded ? UI_BACKGROUND : (point.fanRan ? PLOT_FAN : PLOT_YELLOW);
+        uint16_t shade = !recorded ? UI_BACKGROUND : (fanRan ? PLOT_FAN : PLOT_YELLOW);
         BSP_LCD_SetTextColor(i % 15 == 0 ? PLOT_GRID : shade);
         BSP_LCD_DrawVLine(x, PLOT_TOP, PLOT_HEIGHT);
         BSP_LCD_DrawVLine(x + HALF_WIDTH, PLOT_TOP, PLOT_HEIGHT);
@@ -429,20 +452,20 @@ static bool DrawCharts(uint32_t revision)
             BSP_LCD_DrawPixel(x + HALF_WIDTH, y, PLOT_GRID);
         }
 
-        uint16_t current[] = {
-            PlotY(point.tempIn, -2500, 2500), PlotY(point.tempOut, -2500, 2500),
-            PlotY(point.absIn, 0, 2000), PlotY(point.absOut, 0, 2000),
-        };
         for (unsigned trace = 0; trace < 4; ++trace)
         {
             uint8_t valid = trace % 2 == 0 ? APP_HISTORY_IN_VALID : APP_HISTORY_OUT_VALID;
-            if (!recorded || !(point.validity & valid)) { continue; }
+            if (!(anyValid & valid)) continue;
             uint16_t traceX = x + (trace >= 2 ? HALF_WIDTH : 0);
             uint16_t color = trace % 2 == 0 ? UI_INDOOR : UI_OUTDOOR;
-            DrawTrace(traceX, (previousValid & valid) ? previous[trace] : current[trace], current[trace], color);
+            if (previousValid & allValid & valid) {
+                if (previous[trace] < low[trace]) low[trace] = previous[trace];
+                if (previous[trace] > high[trace]) high[trace] = previous[trace];
+            }
+            DrawTrace(traceX, low[trace], high[trace], color);
             previous[trace] = current[trace];
         }
-        previousValid = recorded ? point.validity : 0;
+        previousValid = allValid;
     }
     return true;
 }
