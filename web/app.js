@@ -954,38 +954,40 @@ document.addEventListener('keydown', event => {
   if (event.key === 'Escape') closeDiagnosticHelp();
 });
 
-const colorScheme = byId('color-scheme');
-const quickScheme = colorScheme.cloneNode(true);
-quickScheme.id = 'quick-scheme';
-quickScheme.setAttribute('aria-label', 'Цветовая схема');
-document.querySelector('.topbar-inner').append(quickScheme);
-quickScheme.value = colorScheme.value = document.documentElement.dataset.scheme ?? 'light';
 const systemScheme = matchMedia('(prefers-color-scheme: dark)');
-function applyScheme(scheme) {
-  document.documentElement.dataset.scheme = scheme;
+
+function renderBrowserPreferences() {
+  const {scheme = 'light', density = 'cozy'} = document.documentElement.dataset;
   document.documentElement.dataset.palette = scheme === 'system'
     ? (systemScheme.matches ? 'dark' : 'light') : scheme;
-}
-systemScheme.addEventListener('change', () => {
-  if (colorScheme.value !== 'system') return;
-  applyScheme('system');
+  document.querySelectorAll('[data-theme-option]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.themeOption === scheme));
+  });
+  document.querySelectorAll('[data-density-option]').forEach(button => {
+    button.setAttribute('aria-pressed', String(button.dataset.densityOption === density));
+  });
   drawHistory();
+}
+
+function setBrowserPreference(name, key, value) {
+  document.documentElement.dataset[name] = value;
+  try { localStorage.setItem(key, value); } catch {}
+  renderBrowserPreferences();
+}
+
+document.querySelectorAll('[data-theme-option]').forEach(button => {
+  button.addEventListener('click', () => setBrowserPreference('scheme', colorSchemeKey, button.dataset.themeOption));
 });
-
-function changeScheme(event) {
-  const scheme = event.target.value;
-  quickScheme.value = colorScheme.value = scheme;
-  applyScheme(scheme);
-  try { localStorage.setItem(colorSchemeKey, scheme); } catch {}
-  drawHistory();
-}
-colorScheme.addEventListener('change', changeScheme);
-quickScheme.addEventListener('change', changeScheme);
-
+document.querySelectorAll('[data-density-option]').forEach(button => {
+  button.addEventListener('click', () => setBrowserPreference('density', densityKey, button.dataset.densityOption));
+});
+systemScheme.addEventListener('change', () => {
+  if (document.documentElement.dataset.scheme === 'system') renderBrowserPreferences();
+});
+renderBrowserPreferences();
 modes.forEach((name, value) => input('mode').add(new Option(name, value)));
 form.addEventListener('submit', saveSettings);
 form.addEventListener('input', event => {
-  if (event.target === colorScheme) return;
   event.target.setCustomValidity('');
   editing = true;
   settingsMessage('');
